@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { readJson, exists, isDir } from '../util.js';
+import { readJson, exists, isDir, listDir } from '../util.js';
 import { mcpServerItems, skillItems, markdownItems, hookItems, makeItem } from '../inventory.js';
 
 const CLIENT = 'claude-code';
@@ -86,39 +86,75 @@ function addDirs(out, base, scope, project) {
 }
 
 function addPlugins(out, claudeDir) {
-  const file = path.join(claudeDir, 'plugins', 'installed_plugins.json');
+  const base = path.join(claudeDir, 'plugins');
+
+  // Plugins installed from a marketplace.
+  const file = path.join(base, 'installed_plugins.json');
   const data = readJson(file);
   if (data?.__parseError) out.unreadable.push({ client: CLIENT, scope: 'user', source: file });
-  if (!data || data.__parseError) return;
-  out.sources.push(file);
-  const plugins = data.plugins ?? data;
-  for (const [name, entries] of Object.entries(plugins)) {
-    for (const e of Array.isArray(entries) ? entries : [entries]) {
-      if (!e || typeof e !== 'object') continue;
-      const details = { version: e.version ?? null, gitCommitSha: e.gitCommitSha ?? null, installPath: e.installPath ?? null };
-      const scope = e.scope === 'project' || e.scope === 'local' ? e.scope : 'user';
-      out.items.push(makeItem({
-        client: CLIENT, scope, project: e.projectPath ?? null, kind: 'plugin', name, source: file,
-        hashInput: details, details,
-      }));
-      // Skills and hooks shipped inside the plugin.
-      if (e.installPath && isDir(e.installPath)) {
+  else if (data) {
+    out.sources.push(file);
+    for (const [name, entries] of Object.entries(data.plugins ?? data)) {
+      for (const e of Array.isArray(entries) ? entries : [entries]) {
+        if (!e || typeof e !== 'object') continue;
+        const details = { version: e.version ?? null, gitCommitSha: e.gitCommitSha ?? null, installPath: e.installPath ?? null };
+        const scope = e.scope === 'project' || e.scope === 'local' ? e.scope : 'user';
         const ctx = { client: CLIENT, scope, project: e.projectPath ?? null };
-        for (const s of skillItems(path.join(e.installPath, 'skills'), ctx)) {
-          s.name = `${name}/${s.name}`;
-          s.id += `|${name}`;
-          out.items.push(s);
-        }
-        const hooksFile = path.join(e.installPath, 'hooks', 'hooks.json');
-        const hooks = readJson(hooksFile);
-        if (hooks && !hooks.__parseError) {
-          for (const h of hookItems(hooks.hooks ?? hooks, { ...ctx, source: hooksFile })) {
-            h.name = `${name}/${h.name}`;
-            h.id += `|${name}`;
-            out.items.push(h);
-          }
-        }
+        out.items.push(makeItem({ ...ctx, kind: 'plugin', name, source: file, hashInput: details, details }));
+        if (e.installPath && isDir(e.installPath)) addPluginContents(out, e.installPath, name, ctx);
       }
     }
+  }
+
+  // Plugins synced from the user's Claude account: synced/<account>/<plugin>/.
+  const synced = path.join(base, 'synced');
+  for (const account of listDir(synced)) {
+    if (!account.isDirectory()) continue;
+    for (const e of listDir(path.join(synced, account.name))) {
+      if (!e.isDirectory()) continue;
+      const root = path.join(synced, account.name, e.name);
+      const manifestFile = path.join(root, '.claude-plugin', 'plugin.json');
+      if (!exists(manifestFile)) continue;
+      const manifest = readJson(manifestFile);
+      const ctx = { client: CLIENT, scope: 'user', project: null };
+      if (manifest?.__parseError) out.unreadable.push({ ...ctx, source: manifestFile });
+      else out.sources.push(manifestFile);
+      const name = `${typeof manifest?.name === 'string' ? manifest.name : e.name}@synced`;
+      const details = { version: manifest?.version ?? null, installPath: root };
+      out.items.push(makeItem({ ...ctx, kind: 'plugin', name, source: manifestFile, hashInput: details, details }));
+      addPluginContents(out, root, name, ctx);
+    }
+  }
+}
+
+/** Everything a plugin ships: skills, commands, subagents, hooks, MCP servers. */
+function addPluginContents(out, root, plugin, ctx) {
+  const prefix = `${plugin}/`;
+  out.items.push(...skillItems(path.join(root, 'skills'), ctx, prefix));
+  out.items.push(...markdownItems(path.join(root, 'commands'), 'command', ctx, prefix));
+  out.items.push(...markdownItems(path.join(root, 'agents'), 'subagent', ctx, prefix));
+
+  const manifestFile = path.join(root, '.claude-plugin', 'plugin.json');
+  const manifest = readJson(manifestFile);
+  const addHooks = (hooks, source) => out.items.push(...hookItems(hooks, { ...ctx, source }, prefix));
+  const addServers = (servers, source) => {
+    const named = Object.fromEntries(Object.entries(servers ?? {}).map(([k, v]) => [prefix + k, v]));
+    out.items.push(...mcpServerItems(named, { ...ctx, source }));
+  };
+  const load = (file, add) => {
+    const cfg = readJson(file);
+    if (!cfg) return;
+    out.sources.push(file);
+    if (cfg.__parseError) out.unreadable.push({ ...ctx, source: file });
+    else add(cfg);
+  };
+  load(path.join(root, 'hooks', 'hooks.json'), (c) => addHooks(c.hooks ?? c, path.join(root, 'hooks', 'hooks.json')));
+  load(path.join(root, '.mcp.json'), (c) => addServers(c.mcpServers ?? c, path.join(root, '.mcp.json')));
+
+  // The manifest may also hold these inline, or point at another file.
+  for (const [key, add] of [['hooks', addHooks], ['mcpServers', addServers]]) {
+    const v = manifest?.[key];
+    if (typeof v === 'string') load(path.join(root, v), (c) => add(c[key] ?? c, path.join(root, v)));
+    else if (v && typeof v === 'object' && !Array.isArray(v)) add(v, manifestFile);
   }
 }

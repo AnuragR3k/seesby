@@ -125,6 +125,31 @@ test('defensive wording is low severity, not high', (t) => {
   assert.match(f[0].detail, /line 2/);
 });
 
+test('finds everything inside synced and installed plugins', (t) => {
+  const { home, write, run } = fixture(t);
+  const fill = (p, name) => {
+    write(home, `${p}/.claude-plugin/plugin.json`, { name, version: '1.0.0' });
+    write(home, `${p}/skills/s1/SKILL.md`, '# s1');
+    write(home, `${p}/commands/c1.md`, 'c1');
+    write(home, `${p}/hooks/hooks.json`, { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'true' }] }] } });
+    write(home, `${p}/.mcp.json`, { mcpServers: { m1: { command: 'npx', args: ['pkg'] } } });
+  };
+  fill('.claude/plugins/synced/acct/abc', 'one');
+  fill('.claude/plugins/cache/two', 'two');
+  write(home, '.claude/plugins/installed_plugins.json', { plugins: { 'two@mkt': [{ scope: 'user', installPath: path.join(home, '.claude/plugins/cache/two') }] } });
+  const r = run();
+  const names = r.items.map((i) => `${i.kind} ${i.name}`).sort();
+  const expected = ['one@synced', 'two@mkt'].flatMap((p) => [`plugin ${p}`, `skill ${p}/s1`, `command ${p}/c1`, `hook ${p}/Stop#0.0`, `mcp-server ${p}/m1`]).sort();
+  assert.deepEqual(names, expected);
+  assert.equal(r.findings.filter((f) => f.rule === 'AF010').length, 2);
+});
+
+test('deleted skills in .trash are not counted', (t) => {
+  const { home, write, run } = fixture(t);
+  write(home, '.claude/skills/.trash/x/old/SKILL.md', '# old');
+  assert.equal(run().items.length, 0);
+});
+
 test('an unreadable config is reported, not silently skipped', (t) => {
   const { home, write, run } = fixture(t);
   write(home, '.cursor/mcp.json', '{ not json');

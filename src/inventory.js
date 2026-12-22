@@ -52,7 +52,7 @@ export function skillItems(dir, ctx, prefix = '', depth = 0) {
   const items = [];
   for (const e of listDir(dir)) {
     const full = path.join(dir, e.name);
-    if (!isDir(full)) continue;
+    if (e.name === '.trash' || !isDir(full)) continue; // .trash holds deleted skills
     const skillFile = path.join(full, 'SKILL.md');
     const text = readText(skillFile);
     if (text == null) {
@@ -69,7 +69,7 @@ export function skillItems(dir, ctx, prefix = '', depth = 0) {
 }
 
 /** Markdown-file entries such as slash commands or subagents. */
-export function markdownItems(dir, kind, ctx) {
+export function markdownItems(dir, kind, ctx, namePrefix = '') {
   const items = [];
   const walk = (d, prefix) => {
     for (const e of listDir(d)) {
@@ -84,12 +84,12 @@ export function markdownItems(dir, kind, ctx) {
       }
     }
   };
-  walk(dir, '');
+  walk(dir, namePrefix);
   return items;
 }
 
 /** Hooks: Claude Code / Codex style { Event: [{ matcher, hooks: [{ type, command }] }] }. */
-export function hookItems(hooks, ctx) {
+export function hookItems(hooks, ctx, namePrefix = '') {
   const items = [];
   if (!hooks || typeof hooks !== 'object') return items;
   for (const [event, groups] of Object.entries(hooks)) {
@@ -100,7 +100,7 @@ export function hookItems(hooks, ctx) {
         if (!h || typeof h !== 'object') return;
         const command = typeof h.command === 'string' ? h.command : null;
         const details = { event, matcher: g?.matcher ?? null, type: h.type ?? 'command', command, url: h.url ?? null };
-        items.push(makeItem({ ...ctx, kind: 'hook', name: `${event}#${gi}.${hi}`, hashInput: details, details }));
+        items.push(makeItem({ ...ctx, kind: 'hook', name: `${namePrefix}${event}#${gi}.${hi}`, hashInput: details, details }));
       });
     });
   }
