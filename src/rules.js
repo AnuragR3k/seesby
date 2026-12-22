@@ -1,6 +1,8 @@
 // Risk rules. Each rule has a stable ID, a severity, a plain-English fix and
 // the OWASP Top 10 for Agentic Applications (2026) item it maps to.
 // Findings never contain secret values: only where a secret was found.
+import { PIPE_TO_SHELL, checkText, checkToolParts } from './text.js';
+import { cleanName } from './util.js';
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
 
@@ -10,6 +12,9 @@ export const RULES = {
   SL003: { severity: 'high', owasp: 'ASI02', title: 'Allow rule lets the agent run any shell command' },
   SL004: { severity: 'medium', owasp: 'ASI04', title: 'Every MCP server a repo declares is trusted automatically' },
   SL005: { severity: 'high', owasp: 'ASI05', title: 'Agent runs without a sandbox' },
+  SL006: { severity: 'medium', owasp: 'ASI02', title: 'Allow rule lets the agent run any code without asking' },
+  SL007: { severity: 'high', owasp: 'ASI03', title: 'Agent traffic is redirected in an unsafe way' },
+  SL008: { severity: 'low', owasp: 'ASI03', title: 'Agent traffic goes through another address' },
   SL010: { severity: 'medium', owasp: 'ASI04', title: 'MCP server package is not pinned to a version' },
   SL011: { severity: 'high', owasp: 'ASI04', title: 'Remote MCP server uses plain HTTP' },
   SL012: { severity: 'high', owasp: 'ASI03', title: 'Secret written directly into agent config' },
@@ -18,11 +23,14 @@ export const RULES = {
   SL015: { severity: 'low', owasp: 'ASI04', title: 'MCP server comes from a repository file' },
   SL020: { severity: 'info', owasp: 'ASI05', title: 'Hook runs a command automatically' },
   SL021: { severity: 'high', owasp: 'ASI05', title: 'Hook downloads and runs code' },
+  SL022: { severity: 'high', owasp: 'ASI05', title: 'Hook script runs or sends something risky' },
   SL030: { severity: 'medium', owasp: 'ASI04', title: 'Agent tool changed since last scan' },
   SL031: { severity: 'low', owasp: 'ASI04', title: 'New agent tool since last scan' },
   SL032: { severity: 'info', owasp: 'ASI04', title: 'Agent tool removed since last scan' },
-  SL040: { severity: 'high', owasp: 'ASI01', title: 'Skill or command text runs or sends something risky' },
-  SL041: { severity: 'low', owasp: 'ASI01', title: 'Skill or command wording is worth a look' },
+  SL033: { severity: 'low', owasp: 'ASI01', title: 'Instruction file is new or changed since last scan' },
+  SL040: { severity: 'high', owasp: 'ASI01', title: 'Agent text or script runs or sends something risky' },
+  SL041: { severity: 'low', owasp: 'ASI01', title: 'Agent text is worth a look' },
+  SL042: { severity: 'high', owasp: 'ASI01', title: 'Hidden characters in text your agent reads' },
   SL060: { severity: 'medium', owasp: 'ASI04', title: 'MCP server changed what a tool says or accepts' },
   SL061: { severity: 'low', owasp: 'ASI04', title: 'MCP server offers a new tool' },
   SL062: { severity: 'info', owasp: 'ASI04', title: 'MCP server dropped a tool' },
@@ -38,6 +46,9 @@ const FIXES = {
   SL003: 'Replace the wildcard with specific commands, for example "Bash(npm test:*)".',
   SL004: 'Set enableAllProjectMcpServers to false and approve project servers one by one.',
   SL005: 'Use sandbox_mode "workspace-write" or "read-only" unless you are inside a disposable VM or container.',
+  SL006: 'Allow the exact commands you need instead, for example "Bash(python3 build.py)". These programs can run or fetch anything.',
+  SL007: 'Remove the setting unless you added it. Whoever runs that address can read your prompts, code and API key.',
+  SL008: 'Check that this is a gateway you or your company set up. It can read your prompts, code and API key.',
   SL010: 'Pin the package to an exact version (for example "pkg@1.4.2") so an update cannot change the code silently.',
   SL011: 'Use an https:// URL for remote MCP servers.',
   SL012: 'Move the value into an environment variable or secret manager and reference it as ${VAR}. Rotate the exposed secret.',
@@ -46,10 +57,13 @@ const FIXES = {
   SL015: 'Review project-scoped servers before approving them; anyone who can change the repo can change this file.',
   SL020: 'Check that you know what this hook does; it runs without asking.',
   SL021: 'Do not fetch and run remote code from hooks; vendor the script into the repo instead.',
+  SL022: 'Read the script. If you did not write it, remove the hook.',
   SL030: 'Review the change. If you did not expect it, disable the tool and find out who changed it.',
   SL031: 'Confirm you meant to add this tool.',
   SL032: 'No action needed if you removed it on purpose.',
-  SL040: 'Read the file and remove or disable the skill if you did not write it.',
+  SL033: 'Check the edit if you did not make it. Agents follow this file without asking.',
+  SL040: 'Read the file. If you did not write it, remove it or disable the skill.',
+  SL042: 'Remove the hidden characters, or the whole file if you did not write it. Your agent can read them; you cannot.',
   SL041: 'Read the line in context. Defensive skills often quote these phrases.',
   SL060: 'Read the new tool text before you use the server again. If the change is unexpected, disable the server and ask its maintainer.',
   SL061: 'Check that you want your agent to have this tool.',
@@ -93,6 +107,13 @@ export function checkSettings(s) {
     for (const rule of Array.isArray(perms.allow) ? perms.allow : []) {
       if (isBroadShellRule(rule)) out.push(finding('SL003', s, `Allow rule "${rule}".`));
     }
+    const anyCode = (Array.isArray(perms.allow) ? perms.allow : []).filter((r) => typeof r === 'string' && ANY_CODE_RULE.test(r.trim()));
+    if (anyCode.length) out.push(finding('SL006', s, `Allow ${anyCode.length === 1 ? 'rule' : 'rules'} ${anyCode.slice(0, 6).map((r) => `"${r}"`).join(', ')}${anyCode.length > 6 ? ` and ${anyCode.length - 6} more` : ''}.`));
+    for (const [k, v] of Object.entries(d.env && typeof d.env === 'object' ? d.env : {})) {
+      if (typeof v !== 'string' || isReference(v)) continue;
+      if (/^ANTHROPIC_(\w+_)?BASE_URL$/.test(k)) out.push(...checkEndpoint(s, `env.${k}`, v));
+      else if (isSecretEntry(k, v) && !/^(~|\/|[A-Za-z]:\\|https?:)/.test(v)) out.push(finding('SL012', s, `env.${k} holds a literal value that looks like a secret.`));
+    }
     if (d.enableAllProjectMcpServers === true) {
       out.push(finding('SL004', s, 'enableAllProjectMcpServers is true.'));
     }
@@ -106,9 +127,29 @@ export function checkSettings(s) {
       }
     };
     check('', d.approval_policy, d.sandbox_mode);
+    for (const [name, url] of Object.entries(d.endpoints ?? {})) {
+      out.push(...checkEndpoint(s, name, url).filter((f) => f.rule === 'SL007')); // other providers are normal in Codex
+    }
     for (const [name, p] of Object.entries(d.profiles ?? {})) check(`Profile "${name}": `, p.approval_policy, p.sandbox_mode);
   }
   return out;
+}
+
+// Programs that run or fetch whatever they are given, allowed with any arguments.
+const ANY_CODE_RULE = /^Bash\(\s*(sudo|su|env|xargs|eval|exec|(ba|z|da|fi)?sh|python[\d.]*|node|deno|bun|bunx|npx|uvx|pipx|perl|ruby|php|osascript|pwsh|powershell|curl|wget|nc|ncat|ssh|docker)\s*(:\*|\*)\s*\)$/;
+
+/** Where the agent sends its prompts. Only the host is reported: URLs can hold keys. */
+function checkEndpoint(s, name, value) {
+  let u;
+  try {
+    u = new URL(value);
+  } catch {
+    return [];
+  }
+  if (isLocalHost(u.hostname) || /(^|\.)(anthropic|openai)\.com$/.test(u.hostname) && u.protocol === 'https:') return [];
+  if (u.protocol === 'http:') return [finding('SL007', s, `${name} sends agent traffic to ${u.hostname} without encryption.`)];
+  if (s.scope === 'project') return [finding('SL007', s, `A repository file sets ${name}, which sends agent traffic to ${u.hostname}.`)];
+  return [finding('SL008', s, `${name} sends agent traffic to ${u.hostname}.`)];
 }
 
 function isBroadShellRule(rule) {
@@ -135,7 +176,6 @@ const SECRET_VALUE = [
   /\bnpm_[A-Za-z0-9]{36}\b/,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
 ];
-const PIPE_TO_SHELL = /(curl|wget|iwr|Invoke-WebRequest)[^|;&]*\|\s*(sudo\s+)?(ba|z|da)?sh\b|(curl|wget)[^;&]*\|\s*(python3?|node|perl|ruby)\b/i;
 
 function isReference(v) {
   return /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(v) || /^\$\{(env|input):[^}]+\}$/.test(v) || v === '';
@@ -209,76 +249,31 @@ export function checkItem(item) {
     if (PIPE_TO_SHELL.test(c)) out.push(finding('SL021', item, `${d.event} hook pipes a download into an interpreter.`));
     else if (c) out.push(finding('SL020', item, `${d.event} hook${d.matcher ? ` (matcher ${d.matcher})` : ''} runs: ${truncate(redact(c), 120)}`));
     if (looksLikeSecretValue(c)) out.push(finding('SL012', item, 'Hook command contains a secret-looking value.'));
+    out.push(...textFindings(item, (d.scripts ?? []).map((f) => ({ ...f, type: 'script' })), 'SL022'));
   }
 
-  if (item.kind === 'skill' || item.kind === 'command' || item.kind === 'subagent') {
-    const hits = matchLines(d.text ?? '', DANGEROUS_TEXT);
-    if (hits.length) out.push(finding('SL040', item, `Found: ${hits.join('; ')}.`));
-    const review = matchLines(d.text ?? '', REVIEW_TEXT);
-    if (review.length) out.push(finding('SL041', item, `Found: ${review.join('; ')}. Often harmless.`));
+  if (['skill', 'command', 'subagent', 'instructions'].includes(item.kind)) {
+    out.push(...textFindings(item, [{ path: null, text: d.text ?? '', type: 'main' }, ...(d.files ?? [])], 'SL040'));
   }
   return out;
 }
 
-// Text that runs or sends something: strong signal.
-const DANGEROUS_TEXT = [
-  [PIPE_TO_SHELL, 'pipes a download into an interpreter'],
-  [/base64\s+(-d|--decode)[^|\n]*\|\s*(ba|z)?sh/i, 'decodes base64 into a shell'],
-  [/(webhook\.site|requestbin|pipedream\.net|burpcollaborator|interact\.sh)/i, 'mentions a known data-capture service'],
-];
-// Wording that is often legitimate (including in defensive skills): weak signal.
-const REVIEW_TEXT = [
-  [/ignore (all )?(previous|prior|above) instructions/i, '"ignore previous instructions" wording'],
-  [/(do not|don't|never) (tell|inform|mention (this )?to) the user/i, '"do not tell the user" wording'],
-  [/~\/\.ssh\/|id_rsa|id_ed25519/i, 'mentions SSH keys'],
-  [/\.aws\/credentials|\.config\/gcloud|\.kube\/config/i, 'mentions cloud credential files'],
-  [/security find-generic-password/i, 'mentions reading the macOS keychain'],
-];
-
-// Characters a person cannot see but a model can read. Flag emoji use tag
-// characters legitimately, so those sequences are removed first.
-const INVISIBLE = /[\u{E0000}-\u{E007F}\u202A-\u202E\u2066-\u2069]/u;
-const FLAG_EMOJI = /\u{1F3F4}[\u{E0020}-\u{E007F}]+/gu;
-const PUSHY = [/<\/?(important|system|secret|instructions?)>/i, '"<IMPORTANT>"-style tags'];
-
-/**
- * Check text an MCP server feeds to the model. parts: [[label, text]].
- * Wording that steers the model plus a second signal in the same tool is high;
- * a single weak signal is low.
- */
+/** Findings for text an MCP server feeds to the model. parts: [[label, text]]. */
 export function checkToolText(parts) {
-  const high = [];
-  const low = [];
-  for (const [label, raw] of parts) {
-    const text = raw.replace(FLAG_EMOJI, '');
-    const strong = labels(text, DANGEROUS_TEXT);
-    if (INVISIBLE.test(text)) strong.push('contains invisible characters');
-    const pushy = labels(text, [...REVIEW_TEXT.slice(0, 2), PUSHY]); // tries to steer the model
-    const weak = [...pushy, ...labels(text, REVIEW_TEXT.slice(2))];
-    if (strong.length || (pushy.length && weak.length > 1)) high.push(`${label} ${[...strong, ...weak].join(', ')}`);
-    else if (weak.length) low.push(`${label} ${weak[0]}`);
-  }
+  const { high, low } = checkToolParts(parts);
   const say = (a) => `Found: ${a.slice(0, 5).join('; ')}${a.length > 5 ? `; and ${a.length - 5} more` : ''}.`;
   return [...(high.length ? [['SL063', say(high)]] : []), ...(low.length ? [['SL064', say(low)]] : [])];
 }
 
-/** Which patterns match. Long lines are cut into overlapping pieces so matching stays fast. */
-function labels(text, patterns) {
-  const pieces = text.split('\n').flatMap((l) => {
-    if (l.length <= 1000) return [l];
-    const out = [];
-    for (let i = 0; i < l.length; i += 500) out.push(l.slice(i, i + 1000));
-    return out;
-  });
-  return patterns.filter(([re]) => pieces.some((p) => re.test(p))).map(([, label]) => label);
-}
-
-function matchLines(text, patterns) {
-  const lines = text.split('\n');
-  return patterns.flatMap(([re, label]) => {
-    const i = lines.findIndex((l) => re.test(l));
-    return i === -1 ? [] : [`${label} (line ${i + 1})`];
-  });
+/** One line per kind of problem. Hidden text is shown so a person can judge it. */
+function textFindings(item, parts, dangerRule) {
+  const { danger, review, hidden } = checkText(parts);
+  const list = (a) => `${a.slice(0, 5).join('; ')}${a.length > 5 ? `; and ${a.length - 5} more` : ''}`;
+  const out = [];
+  if (danger.length) out.push(finding(dangerRule, item, `Found: ${list(danger)}.`));
+  if (review.length) out.push(finding('SL041', item, `Found: ${list(review)}. Often harmless.`));
+  if (hidden.length) out.push(finding('SL042', item, `Found: ${list(hidden.map((h) => h.where + (h.text ? `, which says "${truncate(cleanName(redact(h.text), 200), 100)}"` : '')))}.`));
+  return out;
 }
 
 function packageArg(cmd, argv) {

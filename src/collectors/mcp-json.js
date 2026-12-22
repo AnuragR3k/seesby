@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { readJson, isDir } from '../util.js';
-import { mcpServerItems } from '../inventory.js';
+import { mcpServerItems, instructionItems, markdownItems } from '../inventory.js';
 
 /** User-level MCP config files for clients that keep a plain JSON server map. */
 function userFiles(home, platform, env) {
@@ -46,6 +46,9 @@ export function collectMcpJson({ home, projects, platform, env }) {
   for (const proj of projects) {
     if (!isDir(proj)) continue;
     for (const f of projectFiles(proj)) add(f, 'project', proj);
+    const cursor = { client: 'cursor', scope: 'project', project: proj };
+    out.items.push(...instructionItems(proj, ['.cursorrules'], cursor));
+    out.items.push(...markdownItems(path.join(proj, '.cursor', 'rules'), 'instructions', cursor, 'rules/'));
   }
   return out;
 }

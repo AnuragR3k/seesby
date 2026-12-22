@@ -1,19 +1,20 @@
 import path from 'node:path';
-import { sha256, stableStringify, hashDir, readText, listDir, isDir } from './util.js';
+import { sha256, stableStringify, readTree, commandScripts, readText, listDir, isDir } from './util.js';
 
 /**
  * Inventory item shape:
  * { id, client, scope, project, kind, name, source, hash, details }
- *  - kind: mcp-server | skill | command | subagent | plugin | hook
+ *  - kind: mcp-server | skill | command | subagent | plugin | hook | instructions
  *  - scope: user | project | local | managed
+ *  - files: { path: hash } of scripts a hook runs, compared apart from hash
  *  - details: kind-specific fields used by rules (never shown raw)
  */
-export function makeItem({ client, scope, project = null, kind, name, source, hashInput, details = {} }) {
+export function makeItem({ client, scope, project = null, kind, name, source, hashInput, files, big, details = {} }) {
   const id = [client, scope, project ?? '-', kind, name].join('|');
   const hash = typeof hashInput === 'string' && /^[0-9a-f]{64}$/.test(hashInput)
     ? hashInput
     : sha256(stableStringify(hashInput ?? details));
-  return { id, client, scope, project, kind, name, source, hash, details };
+  return { id, client, scope, project, kind, name, source, hash, ...(files ? { files } : {}), ...(big ? { big } : {}), details };
 }
 
 /**
@@ -60,25 +61,37 @@ export function skillItems(dir, ctx, prefix = '', depth = 0) {
       if (depth < 3) items.push(...skillItems(full, ctx, prefix + e.name + '/', depth + 1));
       continue;
     }
+    const tree = readTree(full);
     items.push(makeItem({
       ...ctx, kind: 'skill', name: prefix + e.name, source: skillFile,
-      hashInput: hashDir(full), details: { dir: full, text: text.slice(0, 200_000) },
+      hashInput: tree.hash, big: tree.big,
+      details: { dir: full, text: text.slice(0, 200_000), files: tree.files.filter((f) => f.path !== 'SKILL.md') },
     }));
   }
   return items;
 }
 
-/** Markdown-file entries such as slash commands or subagents. */
+/** Files with standing orders for the agent, such as CLAUDE.md or AGENTS.md. */
+export function instructionItems(base, names, ctx) {
+  return names.flatMap((name) => {
+    const source = path.join(base, name);
+    const text = readText(source);
+    if (text == null) return [];
+    return [makeItem({ ...ctx, kind: 'instructions', name, source, hashInput: sha256(text), details: { text: text.slice(0, 200_000) } })];
+  });
+}
+
+/** Markdown-file entries such as slash commands, subagents or rule files. */
 export function markdownItems(dir, kind, ctx, namePrefix = '') {
   const items = [];
   const walk = (d, prefix) => {
     for (const e of listDir(d)) {
       const full = path.join(d, e.name);
       if (e.isDirectory()) walk(full, prefix + e.name + ':');
-      else if (e.name.endsWith('.md')) {
+      else if (/\.mdc?$/.test(e.name)) {
         const text = readText(full) ?? '';
         items.push(makeItem({
-          ...ctx, kind, name: prefix + e.name.replace(/\.md$/, ''), source: full,
+          ...ctx, kind, name: prefix + e.name.replace(/\.mdc?$/, ''), source: full,
           hashInput: sha256(text), details: { text: text.slice(0, 200_000) },
         }));
       }
@@ -88,7 +101,10 @@ export function markdownItems(dir, kind, ctx, namePrefix = '') {
   return items;
 }
 
-/** Hooks: Claude Code / Codex style { Event: [{ matcher, hooks: [{ type, command }] }] }. */
+/**
+ * Hooks: Claude Code / Codex style { Event: [{ matcher, hooks: [{ type, command }] }] }.
+ * ctx.home and ctx.pluginRoot are used to find the scripts they run.
+ */
 export function hookItems(hooks, ctx, namePrefix = '') {
   const items = [];
   if (!hooks || typeof hooks !== 'object') return items;
@@ -100,7 +116,9 @@ export function hookItems(hooks, ctx, namePrefix = '') {
         if (!h || typeof h !== 'object') return;
         const command = typeof h.command === 'string' ? h.command : null;
         const details = { event, matcher: g?.matcher ?? null, type: h.type ?? 'command', command, url: h.url ?? null };
-        items.push(makeItem({ ...ctx, kind: 'hook', name: `${namePrefix}${event}#${gi}.${hi}`, hashInput: details, details }));
+        const scripts = command ? commandScripts(command, ctx) : [];
+        const files = Object.fromEntries(scripts.map((s) => [s.path, s.hash]));
+        items.push(makeItem({ ...ctx, kind: 'hook', name: `${namePrefix}${event}#${gi}.${hi}`, hashInput: details, files, details: { ...details, scripts } }));
       });
     });
   }

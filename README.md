@@ -78,16 +78,24 @@ off by default because it has to start or contact your servers.
 
 ## What it covers
 
-| Client | Servers | Skills | Plugins | Hooks | Risky settings |
-|---|---|---|---|---|---|
-| Claude Code | yes | yes | yes | yes | yes |
-| Codex | yes | yes | yes | user level | yes |
-| Cursor, Claude Desktop, VS Code, Windsurf | yes | no | no | no | no |
+| Client | Servers | Skills | Plugins | Hooks | Instruction files | Risky settings |
+|---|---|---|---|---|---|---|
+| Claude Code | yes | yes | yes | yes | `CLAUDE.md`, rules | yes |
+| Codex | yes | yes | yes | user level | `AGENTS.md` | yes |
+| Cursor | yes | no | no | no | project rules | no |
+| Claude Desktop, VS Code, Windsurf | yes | no | no | no | no | no |
 
-It flags disabled permission checks, wildcard shell rules, unpinned packages,
-plain-HTTP servers, secrets in configs, downloads piped into a shell,
-over-privileged containers and risky skill text. Each rule maps to the OWASP
-Top 10 for Agentic Applications.
+It flags:
+
+- disabled permission checks, and allow rules that let an agent run any code
+- agent traffic sent to another address
+- unpinned packages, plain-HTTP servers, over-privileged containers
+- secrets in configs
+- downloads piped into a shell, in skills, their scripts, instruction files and
+  the scripts hooks run
+- hidden characters that an agent can read and you cannot
+
+Each rule maps to the OWASP Top 10 for Agentic Applications.
 
 ## Safety
 
@@ -108,7 +116,9 @@ Top 10 for Agentic Applications.
   a safe place to study malware.
 - It does not watch running agents or secret-file reads.
 - It does not see connectors managed in a cloud account.
-- Very large skills are hashed up to 200 files or 2 MB.
+- Past 2,000 files or 20 MB in one skill, only file names and sizes are compared.
+- It reads the script a hook names, not other files that script loads. Files that
+  `CLAUDE.md` imports, and instruction files in subfolders, are not read.
 - Text rules are pattern matches: they miss things and raise false alarms.
 
 ## Remove it

@@ -16,7 +16,7 @@ export function publicItem(it) {
       disabled: d.disabled,
     });
   } else if (it.kind === 'hook') {
-    Object.assign(out, { event: d.event, matcher: d.matcher, command: d.command ? redact(d.command) : null });
+    Object.assign(out, { event: d.event, matcher: d.matcher, command: d.command ? redact(d.command) : null, scripts: Object.keys(it.files ?? {}) });
   } else if (it.kind === 'plugin') {
     Object.assign(out, { version: d.version ?? null, enabled: d.enabled ?? true });
   }
@@ -132,7 +132,7 @@ function footer(live) {
 }
 
 function plural(kind, n) {
-  const names = { 'mcp-server': 'MCP server', skill: 'skill', command: 'command', subagent: 'subagent', plugin: 'plugin', hook: 'hook' };
+  const names = { 'mcp-server': 'MCP server', skill: 'skill', command: 'command', subagent: 'subagent', plugin: 'plugin', hook: 'hook', instructions: 'instruction file' };
   const base = names[kind] ?? kind;
   return n === 1 ? base : base + 's';
 }

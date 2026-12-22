@@ -89,17 +89,31 @@ export function stableStringify(v) {
   return JSON.stringify(v);
 }
 
-const MAX_FILES = 200;
-const MAX_BYTES = 2 * 1024 * 1024;
+const MAX_FILES = 2000;
+const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_TEXT = 1024 * 1024;
+const SCRIPT = /\.(sh|bash|zsh|fish|ps1|psm1|bat|cmd|py|js|mjs|cjs|ts|rb|pl|php|lua|applescript|scpt)$/i;
+const DOC = /\.(md|mdc|txt|rst|html?|ya?ml|json|toml)$/i;
 
-/** Hash every file under a directory (bounded), following no symlinks out. */
-export function hashDir(dir) {
+/** 'script', 'doc' or null for a file an agent might run or read. */
+function textType(name, buf) {
+  if (buf.length > MAX_TEXT || buf.includes(0)) return null;
+  if (SCRIPT.test(name) || buf.toString('latin1', 0, 2) === '#!') return 'script';
+  return DOC.test(name) ? 'doc' : null;
+}
+
+/**
+ * Hash every file under a directory, following no symlinks out, and return the
+ * text of its scripts and documents. Past the limits only names and sizes count.
+ */
+export function readTree(dir) {
   const h = crypto.createHash('sha256');
   let files = 0;
   let bytes = 0;
+  const texts = [];
+  let big = false;
   const walk = (d, rel) => {
     for (const e of listDir(d).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (files >= MAX_FILES || bytes >= MAX_BYTES) return;
       if (e.name === 'node_modules' || e.name === '.git') continue;
       const full = path.join(d, e.name);
       const r = rel ? rel + '/' + e.name : e.name;
@@ -107,6 +121,11 @@ export function hashDir(dir) {
       else if (e.isFile()) {
         let buf;
         try {
+          if (files >= 200 || bytes >= 2 * 1024 * 1024) big = true; // where 0.1.0 previews stopped reading
+          if (files >= MAX_FILES || bytes >= MAX_BYTES) {
+            h.update(`${r}\0${fs.statSync(full).size}\0`);
+            continue;
+          }
           buf = fs.readFileSync(full);
         } catch {
           continue;
@@ -115,11 +134,43 @@ export function hashDir(dir) {
         bytes += buf.length;
         h.update(r + '\0');
         h.update(buf);
+        const type = textType(e.name, buf);
+        if (type) texts.push({ path: r, text: buf.toString('utf8'), type });
       }
     }
   };
   walk(dir, '');
-  return h.digest('hex');
+  return { hash: h.digest('hex'), files: texts, big };
+}
+
+const SYSTEM_DIR = /^(\/usr|\/bin|\/sbin|\/opt\/homebrew|\/nix|[A-Za-z]:\\Windows)[\\/]/i;
+
+/**
+ * Script files a shell command names: [{ path, hash, text }]. Other files, such
+ * as logs, and programs in system folders are left out.
+ */
+export function commandScripts(command, { home, project, pluginRoot }) {
+  const vars = { HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: pluginRoot };
+  const words = (s) => (s.match(/(?:[^\s"';&|()<>]|"[^"]*"|'[^']*')+/g) ?? []).map((w) => w.replace(/["']/g, ''));
+  const all = words(command).flatMap((w) => (/\s/.test(w) ? [w, ...words(w)] : [w]));
+  const out = new Map();
+  for (const w of all) {
+    const p = w.replace(/^~(?=[\\/])/, () => home ?? '~').replace(/\$\{?(\w+)\}?|%(\w+)%/g, (m, a, b) => vars[a ?? b] ?? m);
+    const file = path.isAbsolute(p) ? p : project && /[\\/.]/.test(p) ? path.join(project, p) : null;
+    if (!file || out.has(file) || SYSTEM_DIR.test(file)) continue;
+    try {
+      const st = fs.statSync(file);
+      if (!st.isFile()) continue;
+      if (st.size > MAX_BYTES) {
+        if (st.mode & 0o111) out.set(file, { path: file, hash: `size:${st.size}`, text: '' });
+        continue;
+      }
+      const buf = fs.readFileSync(file);
+      const type = textType(file, buf);
+      if (type === 'script' || (st.mode & 0o111 && type !== 'doc')) out.set(file, { path: file, hash: sha256(buf), text: buf.includes(0) || buf.length > MAX_TEXT ? '' : buf.toString('utf8') });
+    } catch { /* missing or unreadable */ }
+  }
+  return [...out.values()];
 }
 
 /** Text from outside, made safe for a terminal: no control or invisible characters. */

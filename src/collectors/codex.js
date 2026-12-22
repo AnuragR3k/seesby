@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { readText, readJson, isDir } from '../util.js';
 import { parseToml } from '../toml.js';
-import { mcpServerItems, skillItems, hookItems, makeItem } from '../inventory.js';
+import { mcpServerItems, skillItems, instructionItems, hookItems, makeItem } from '../inventory.js';
 
 const CLIENT = 'codex';
 
@@ -32,14 +32,16 @@ export function collectCodex({ home, projects, codexHome }) {
   if (hooks?.__parseError) out.unreadable.push({ client: CLIENT, scope: 'user', source: hooksFile });
   else if (hooks) {
     out.sources.push(hooksFile);
-    out.items.push(...hookItems(hooks.hooks ?? hooks, { client: CLIENT, scope: 'user', source: hooksFile }));
+    out.items.push(...hookItems(hooks.hooks ?? hooks, { client: CLIENT, scope: 'user', source: hooksFile, home }));
   }
   out.items.push(...skillItems(path.join(dir, 'skills'), { client: CLIENT, scope: 'user' }));
+  out.items.push(...instructionItems(dir, ['AGENTS.md', 'AGENTS.override.md'], { client: CLIENT, scope: 'user' }));
 
   for (const proj of projects) {
     if (!isDir(proj)) continue;
     addConfig(out, path.join(proj, '.codex', 'config.toml'), 'project', proj);
     out.items.push(...skillItems(path.join(proj, '.codex', 'skills'), { client: CLIENT, scope: 'project', project: proj }));
+    out.items.push(...instructionItems(proj, ['AGENTS.md', 'AGENTS.override.md'], { client: CLIENT, scope: 'project', project: proj }));
   }
   return out;
 }
@@ -66,7 +68,12 @@ function addConfig(out, file, scope, project) {
     sandbox_workspace_write: cfg.sandbox_workspace_write ?? null,
     profiles: {},
     projects: {},
+    endpoints: {},
   };
+  if (typeof cfg.openai_base_url === 'string') data.endpoints.openai_base_url = cfg.openai_base_url;
+  for (const [name, p] of Object.entries(cfg.model_providers ?? {})) {
+    if (typeof p?.base_url === 'string') data.endpoints[`model_providers.${name}.base_url`] = p.base_url;
+  }
   for (const [name, p] of Object.entries(cfg.profiles ?? {})) {
     data.profiles[name] = { approval_policy: p?.approval_policy ?? null, sandbox_mode: p?.sandbox_mode ?? null };
   }

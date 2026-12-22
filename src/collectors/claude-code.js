@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { readJson, exists, isDir, listDir } from '../util.js';
-import { mcpServerItems, skillItems, markdownItems, hookItems, makeItem } from '../inventory.js';
+import { mcpServerItems, skillItems, markdownItems, instructionItems, hookItems, makeItem } from '../inventory.js';
 
 const CLIENT = 'claude-code';
 
@@ -11,7 +11,7 @@ export function claudeProjects(home) {
 }
 
 export function collectClaudeCode({ home, projects, platform }) {
-  const out = { items: [], settings: [], sources: [], unreadable: [] };
+  const out = { home, items: [], settings: [], sources: [], unreadable: [] };
   const seen = (f) => { if (exists(f)) out.sources.push(f); return f; };
 
   // ~/.claude.json: user-scope servers and per-project "local" servers.
@@ -37,6 +37,7 @@ export function collectClaudeCode({ home, projects, platform }) {
   addSettings(out, path.join(claudeDir, 'settings.json'), 'user', null);
   addSettings(out, path.join(claudeDir, 'settings.local.json'), 'user', null);
   addDirs(out, claudeDir, 'user', null);
+  out.items.push(...instructionItems(claudeDir, ['CLAUDE.md'], { client: CLIENT, scope: 'user' }));
   addPlugins(out, claudeDir);
 
   // Managed (admin) settings.
@@ -62,6 +63,7 @@ export function collectClaudeCode({ home, projects, platform }) {
     addSettings(out, path.join(proj, '.claude', 'settings.json'), 'project', proj);
     addSettings(out, path.join(proj, '.claude', 'settings.local.json'), 'local', proj);
     addDirs(out, path.join(proj, '.claude'), 'project', proj);
+    out.items.push(...instructionItems(proj, ['CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md'], { client: CLIENT, scope: 'project', project: proj }));
   }
   return out;
 }
@@ -75,7 +77,7 @@ function addSettings(out, file, scope, project) {
     return;
   }
   out.settings.push({ client: CLIENT, scope, project, source: file, data });
-  out.items.push(...hookItems(data.hooks, { client: CLIENT, scope, project, source: file }));
+  out.items.push(...hookItems(data.hooks, { client: CLIENT, scope, project, source: file, home: out.home }));
 }
 
 function addDirs(out, base, scope, project) {
@@ -83,6 +85,7 @@ function addDirs(out, base, scope, project) {
   out.items.push(...skillItems(path.join(base, 'skills'), ctx));
   out.items.push(...markdownItems(path.join(base, 'commands'), 'command', ctx));
   out.items.push(...markdownItems(path.join(base, 'agents'), 'subagent', ctx));
+  out.items.push(...markdownItems(path.join(base, 'rules'), 'instructions', ctx, 'rules/'));
 }
 
 function addPlugins(out, claudeDir) {
@@ -136,7 +139,7 @@ function addPluginContents(out, root, plugin, ctx) {
 
   const manifestFile = path.join(root, '.claude-plugin', 'plugin.json');
   const manifest = readJson(manifestFile);
-  const addHooks = (hooks, source) => out.items.push(...hookItems(hooks, { ...ctx, source }, prefix));
+  const addHooks = (hooks, source) => out.items.push(...hookItems(hooks, { ...ctx, source, home: out.home, pluginRoot: root }, prefix));
   const addServers = (servers, source) => {
     const named = Object.fromEntries(Object.entries(servers ?? {}).map(([k, v]) => [prefix + k, v]));
     out.items.push(...mcpServerItems(named, { ...ctx, source }));

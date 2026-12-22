@@ -6,7 +6,10 @@ First version.
 
 - Lists MCP servers for Claude Code, Claude Desktop, Codex, Cursor, VS Code and
   Windsurf, plus skills, plugins and hooks for Claude Code and Codex.
+- Lists instruction files: `CLAUDE.md`, `AGENTS.md` and project rules.
 - Flags risky settings, unpinned packages, secrets in configs and risky skill text.
+- Flags hidden characters, and checks the scripts that skills and hooks run.
+- Flags allow rules that run any code, and agent traffic sent to another address.
 - Reports what changed between scans.
 - `--live` checks MCP servers for changed or suspicious tool text, with local
   servers sandboxed on Linux.
