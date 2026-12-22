@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { readJson, isDir, listDir, readTree, exists } from '../util.js';
-import { mcpServerItems, skillItems, markdownItems, instructionItems, hookItems, makeItem } from '../inventory.js';
+import { mcpServerItems, skillItem, skillItems, markdownItems, instructionItems, hookItems, makeItem } from '../inventory.js';
 import { addPluginContents } from './plugin.js';
 
 const CLIENT = 'copilot';
@@ -35,14 +35,17 @@ export function collectCopilot({ home, copilotHome, projects, platform }) {
   out.items.push(...skillItems(path.join(dir, 'skills'), user));
   for (const d of strings(cfg.skillDirectories)) {
     const full = d.replace(/^~(?=[\\/])/, () => home);
-    if (path.isAbsolute(full)) out.items.push(...skillItems(full, user));
+    if (!path.isAbsolute(full)) continue;
+    // "copilot skill add" also saves the folder of a single skill.
+    out.items.push(...(exists(path.join(full, 'SKILL.md')) ? [skillItem(full, path.basename(full), user)] : skillItems(full, user)));
   }
   out.items.push(...markdownItems(path.join(dir, 'agents'), 'subagent', user, '', AGENT));
   out.items.push(...instructionItems(dir, ['copilot-instructions.md'], user));
   out.items.push(...markdownItems(path.join(dir, 'instructions'), 'instructions', user, 'instructions/', INSTRUCTIONS));
   addApprovals(out, path.join(dir, 'permissions-config.json'));
   addProviders(out, path.join(dir, 'providers.json'), user);
-  addPlugins(out, path.join(dir, 'installed-plugins'), user, object(cfg.enabledPlugins));
+  const installed = object(readJson(path.join(dir, 'config.json'))).installedPlugins;
+  addPlugins(out, path.join(dir, 'installed-plugins'), user, object(cfg.enabledPlugins), Array.isArray(installed) ? installed : []);
 
   const policy = platform === 'win32' ? 'C:\\ProgramData\\GitHub\\Copilot\\policy.d' : platform === 'linux' ? '/etc/github-copilot/policy.d' : null;
   if (policy) addHookDir(out, policy, { client: CLIENT, scope: 'managed', project: null });
@@ -155,7 +158,7 @@ function addProviders(out, file, ctx) {
 }
 
 /** installed-plugins/<marketplace>/<plugin>/, or _direct/<id>/. */
-function addPlugins(out, base, ctx, enabled) {
+function addPlugins(out, base, ctx, enabled, installed) {
   for (const market of listDir(base)) {
     for (const e of listDir(path.join(base, market.name))) {
       const root = path.join(base, market.name, e.name);
@@ -164,7 +167,8 @@ function addPlugins(out, base, ctx, enabled) {
       if (!manifestFile) continue;
       const manifest = load(out, manifestFile, ctx) ?? {};
       const name = `${typeof manifest.name === 'string' ? manifest.name : e.name}@${market.name}`;
-      const on = enabled[name] !== false;
+      // Plugins installed directly are switched off in config.json instead.
+      const on = (enabled[name] ?? installed.find((p) => p?.cache_path === root)?.enabled) !== false;
       const details = { version: manifest.version ?? null, installPath: root, enabled: on };
       out.items.push(makeItem({ ...ctx, kind: 'plugin', name, source: manifestFile, hashInput: details, details }));
       addPluginContents(out, root, name, ctx, manifest, manifestFile, {

@@ -191,6 +191,32 @@ test('copilot: a hook\'s own start folder is followed', (t) => {
   assert.ok(rules(run(), 'hook:h/postToolUse#0.0').includes('SL022'));
 });
 
+test('copilot: a skill folder added on its own is listed', (t) => {
+  const { home, write, run } = fixture(t);
+  write(home, 'one/solo/SKILL.md', PIPE);
+  write(home, 'many/inner/SKILL.md', '# ok');
+  write(home, '.copilot/settings.json', { skillDirectories: [path.join(home, 'one/solo'), path.join(home, 'many')] });
+  const r = run();
+  assert.deepEqual(r.items.filter((i) => i.client === 'copilot' && i.kind === 'skill').map((i) => i.name).sort(), ['inner', 'solo']);
+  assert.ok(rules(r, 'skill:solo').includes('SL040'));
+});
+
+test('copilot: a directly installed plugin that is switched off counts as off', (t) => {
+  const { home, write, run } = fixture(t);
+  const root = path.join(home, '.copilot/installed-plugins/_direct/p-1');
+  write(root, 'plugin.json', { name: 'p' });
+  write(root, '.mcp.json', { mcpServers: { s: { command: 'npx', args: ['-y', 'some-server'] } } });
+  const state = (enabled) => write(home, '.copilot/config.json', `// Managed automatically.\n${JSON.stringify({ installedPlugins: [{ name: 'p', marketplace: '', cache_path: root, enabled }] })}`);
+  state(true);
+  const on = run();
+  state(false);
+  const off = run();
+  assert.equal(on.items.find((i) => i.kind === 'plugin').details.enabled, true);
+  assert.equal(off.items.find((i) => i.kind === 'plugin').details.enabled, false);
+  // --live must not start its server.
+  assert.deepEqual([on, off].map((r) => r.items.find((i) => i.kind === 'mcp-server').details.disabled), [false, true]);
+});
+
 test('copilot: plugins in every documented layout', (t) => {
   const { home, write, run } = fixture(t);
   const dir = '.copilot/installed-plugins';

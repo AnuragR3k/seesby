@@ -149,10 +149,11 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
   also behave differently without their real secrets.
 - The sandbox limits files, processes and network, not memory or CPU. It is not
   a safe place to study malware.
-- Gemini CLI and Copilot CLI support follows their documentation and was tested on
-  public repositories, not yet next to the installed apps. It does not see Gemini
-  `policyPaths` or addresses set in a plain `.env`, or Copilot settings managed
-  by an organization and MCP servers declared inside an agent file.
+- Gemini CLI and Copilot CLI support was checked against the lists printed by
+  Gemini CLI 0.74.1 and Copilot CLI 1.0.129 on Linux. Their built-in skills and
+  servers are not listed. It does not see Gemini `policyPaths` or addresses set in
+  a plain `.env`, or Copilot settings managed by an organization and MCP servers
+  declared inside an agent file.
 - It does not watch running agents or secret-file reads.
 - It does not see connectors managed in a cloud account.
 - Past 2,000 files or 20 MB in one skill, only file names and sizes are compared.
