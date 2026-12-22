@@ -7,7 +7,7 @@ import { checkItem, checkSettings, finding, SEVERITIES } from './rules.js';
 import { loadState, saveState, diff } from './drift.js';
 
 export function defaultStatePath(home) {
-  return path.join(home, '.agentfleet', 'state.json');
+  return path.join(home, '.strayload', 'state.json');
 }
 
 /**
@@ -41,7 +41,7 @@ export function scan(opts = {}) {
   const findings = [
     ...settings.flatMap(checkSettings),
     ...items.flatMap(checkItem),
-    ...parts.flatMap((p) => p.unreadable).map((u) => finding('AF050', u, 'The file has a syntax error, so its contents were not checked.')),
+    ...parts.flatMap((p) => p.unreadable).map((u) => finding('SL050', u, 'The file has a syntax error, so its contents were not checked.')),
   ];
 
   const statePath = opts.statePath ?? defaultStatePath(home);
@@ -54,7 +54,7 @@ export function scan(opts = {}) {
 
   const counts = Object.fromEntries(SEVERITIES.map((s) => [s, findings.filter((f) => f.severity === s).length]));
   return {
-    tool: 'agentfleet',
+    tool: 'strayload',
     scannedAt: new Date().toISOString(),
     home,
     projects,

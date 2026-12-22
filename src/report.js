@@ -50,7 +50,7 @@ export function toText(result, { color = false, minSeverity = 'low', verbose = f
   const minIdx = order.indexOf(minSeverity);
   const lines = [];
 
-  lines.push(bold('agentfleet scan'));
+  lines.push(bold('strayload scan'));
   lines.push('');
 
   // Inventory summary.

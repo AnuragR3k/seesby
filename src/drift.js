@@ -42,9 +42,9 @@ export function diff(prev, items) {
 
   const since = prev.scannedAt ? ` since ${prev.scannedAt.slice(0, 10)}` : '';
   const findings = [
-    ...changed.map((it) => finding('AF030', it, `${label(it)} changed${since}.`)),
-    ...added.map((it) => finding('AF031', it, `${label(it)} appeared${since}.`)),
-    ...removed.map((it) => finding('AF032', it, `${label(it)} is gone${since}.`)),
+    ...changed.map((it) => finding('SL030', it, `${label(it)} changed${since}.`)),
+    ...added.map((it) => finding('SL031', it, `${label(it)} appeared${since}.`)),
+    ...removed.map((it) => finding('SL032', it, `${label(it)} is gone${since}.`)),
   ];
   return { baseline: false, previousScan: prev.scannedAt, added, changed, removed, findings };
 }

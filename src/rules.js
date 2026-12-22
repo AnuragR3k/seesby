@@ -5,47 +5,47 @@
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
 
 export const RULES = {
-  AF001: { severity: 'critical', owasp: 'ASI03', title: 'Agent permission checks are switched off' },
-  AF002: { severity: 'medium', owasp: 'ASI09', title: 'Warning for dangerous mode is suppressed' },
-  AF003: { severity: 'high', owasp: 'ASI02', title: 'Allow rule lets the agent run any shell command' },
-  AF004: { severity: 'medium', owasp: 'ASI04', title: 'Every MCP server a repo declares is trusted automatically' },
-  AF005: { severity: 'high', owasp: 'ASI05', title: 'Agent runs without a sandbox' },
-  AF010: { severity: 'medium', owasp: 'ASI04', title: 'MCP server package is not pinned to a version' },
-  AF011: { severity: 'high', owasp: 'ASI04', title: 'Remote MCP server uses plain HTTP' },
-  AF012: { severity: 'high', owasp: 'ASI03', title: 'Secret written directly into agent config' },
-  AF013: { severity: 'high', owasp: 'ASI05', title: 'Downloads and runs a script from the internet' },
-  AF014: { severity: 'high', owasp: 'ASI05', title: 'Container gets host-level access' },
-  AF015: { severity: 'low', owasp: 'ASI04', title: 'MCP server comes from a repository file' },
-  AF020: { severity: 'info', owasp: 'ASI05', title: 'Hook runs a command automatically' },
-  AF021: { severity: 'high', owasp: 'ASI05', title: 'Hook downloads and runs code' },
-  AF030: { severity: 'medium', owasp: 'ASI04', title: 'Agent tool changed since last scan' },
-  AF031: { severity: 'low', owasp: 'ASI04', title: 'New agent tool since last scan' },
-  AF032: { severity: 'info', owasp: 'ASI04', title: 'Agent tool removed since last scan' },
-  AF040: { severity: 'high', owasp: 'ASI01', title: 'Skill or command text runs or sends something risky' },
-  AF041: { severity: 'low', owasp: 'ASI01', title: 'Skill or command wording is worth a look' },
-  AF050: { severity: 'medium', owasp: 'ASI04', title: 'Agent config file could not be read' },
+  SL001: { severity: 'critical', owasp: 'ASI03', title: 'Agent permission checks are switched off' },
+  SL002: { severity: 'medium', owasp: 'ASI09', title: 'Warning for dangerous mode is suppressed' },
+  SL003: { severity: 'high', owasp: 'ASI02', title: 'Allow rule lets the agent run any shell command' },
+  SL004: { severity: 'medium', owasp: 'ASI04', title: 'Every MCP server a repo declares is trusted automatically' },
+  SL005: { severity: 'high', owasp: 'ASI05', title: 'Agent runs without a sandbox' },
+  SL010: { severity: 'medium', owasp: 'ASI04', title: 'MCP server package is not pinned to a version' },
+  SL011: { severity: 'high', owasp: 'ASI04', title: 'Remote MCP server uses plain HTTP' },
+  SL012: { severity: 'high', owasp: 'ASI03', title: 'Secret written directly into agent config' },
+  SL013: { severity: 'high', owasp: 'ASI05', title: 'Downloads and runs a script from the internet' },
+  SL014: { severity: 'high', owasp: 'ASI05', title: 'Container gets host-level access' },
+  SL015: { severity: 'low', owasp: 'ASI04', title: 'MCP server comes from a repository file' },
+  SL020: { severity: 'info', owasp: 'ASI05', title: 'Hook runs a command automatically' },
+  SL021: { severity: 'high', owasp: 'ASI05', title: 'Hook downloads and runs code' },
+  SL030: { severity: 'medium', owasp: 'ASI04', title: 'Agent tool changed since last scan' },
+  SL031: { severity: 'low', owasp: 'ASI04', title: 'New agent tool since last scan' },
+  SL032: { severity: 'info', owasp: 'ASI04', title: 'Agent tool removed since last scan' },
+  SL040: { severity: 'high', owasp: 'ASI01', title: 'Skill or command text runs or sends something risky' },
+  SL041: { severity: 'low', owasp: 'ASI01', title: 'Skill or command wording is worth a look' },
+  SL050: { severity: 'medium', owasp: 'ASI04', title: 'Agent config file could not be read' },
 };
 
 const FIXES = {
-  AF001: 'Turn approvals back on (Claude Code: remove defaultMode "bypassPermissions"; Codex: use approval_policy "on-request" with sandbox "workspace-write"). Use bypass only inside a disposable container.',
-  AF002: 'Remove skipDangerousModePermissionPrompt so the warning shows each time.',
-  AF003: 'Replace the wildcard with specific commands, for example "Bash(npm test:*)".',
-  AF004: 'Set enableAllProjectMcpServers to false and approve project servers one by one.',
-  AF005: 'Use sandbox_mode "workspace-write" or "read-only" unless you are inside a disposable VM or container.',
-  AF010: 'Pin the package to an exact version (for example "pkg@1.4.2") so an update cannot change the code silently.',
-  AF011: 'Use an https:// URL for remote MCP servers.',
-  AF012: 'Move the value into an environment variable or secret manager and reference it as ${VAR}. Rotate the exposed secret.',
-  AF013: 'Install the tool from a pinned package or a checked-in script instead of piping a download into a shell.',
-  AF014: 'Drop --privileged, host root mounts and docker.sock mounts from the server command.',
-  AF015: 'Review project-scoped servers before approving them; anyone who can change the repo can change this file.',
-  AF020: 'Check that you know what this hook does; it runs without asking.',
-  AF021: 'Do not fetch and run remote code from hooks; vendor the script into the repo instead.',
-  AF030: 'Review the change. If you did not expect it, disable the tool and find out who changed it.',
-  AF031: 'Confirm you meant to add this tool.',
-  AF032: 'No action needed if you removed it on purpose.',
-  AF040: 'Read the file and remove or disable the skill if you did not write it.',
-  AF041: 'Read the line in context. Defensive skills often quote these phrases.',
-  AF050: 'Fix the syntax error, then scan again. Tools declared in this file are missing from the report.',
+  SL001: 'Turn approvals back on (Claude Code: remove defaultMode "bypassPermissions"; Codex: use approval_policy "on-request" with sandbox "workspace-write"). Use bypass only inside a disposable container.',
+  SL002: 'Remove skipDangerousModePermissionPrompt so the warning shows each time.',
+  SL003: 'Replace the wildcard with specific commands, for example "Bash(npm test:*)".',
+  SL004: 'Set enableAllProjectMcpServers to false and approve project servers one by one.',
+  SL005: 'Use sandbox_mode "workspace-write" or "read-only" unless you are inside a disposable VM or container.',
+  SL010: 'Pin the package to an exact version (for example "pkg@1.4.2") so an update cannot change the code silently.',
+  SL011: 'Use an https:// URL for remote MCP servers.',
+  SL012: 'Move the value into an environment variable or secret manager and reference it as ${VAR}. Rotate the exposed secret.',
+  SL013: 'Install the tool from a pinned package or a checked-in script instead of piping a download into a shell.',
+  SL014: 'Drop --privileged, host root mounts and docker.sock mounts from the server command.',
+  SL015: 'Review project-scoped servers before approving them; anyone who can change the repo can change this file.',
+  SL020: 'Check that you know what this hook does; it runs without asking.',
+  SL021: 'Do not fetch and run remote code from hooks; vendor the script into the repo instead.',
+  SL030: 'Review the change. If you did not expect it, disable the tool and find out who changed it.',
+  SL031: 'Confirm you meant to add this tool.',
+  SL032: 'No action needed if you removed it on purpose.',
+  SL040: 'Read the file and remove or disable the skill if you did not write it.',
+  SL041: 'Read the line in context. Defensive skills often quote these phrases.',
+  SL050: 'Fix the syntax error, then scan again. Tools declared in this file are missing from the report.',
 };
 
 export function finding(ruleId, ctx, detail) {
@@ -73,24 +73,24 @@ export function checkSettings(s) {
   if (s.client === 'claude-code') {
     const perms = d.permissions ?? {};
     if (perms.defaultMode === 'bypassPermissions' || d.defaultMode === 'bypassPermissions') {
-      out.push(finding('AF001', s, 'defaultMode is "bypassPermissions": every tool call runs without asking.'));
+      out.push(finding('SL001', s, 'defaultMode is "bypassPermissions": every tool call runs without asking.'));
     }
     if (d.skipDangerousModePermissionPrompt === true) {
-      out.push(finding('AF002', s, 'skipDangerousModePermissionPrompt is true.'));
+      out.push(finding('SL002', s, 'skipDangerousModePermissionPrompt is true.'));
     }
     for (const rule of Array.isArray(perms.allow) ? perms.allow : []) {
-      if (isBroadShellRule(rule)) out.push(finding('AF003', s, `Allow rule "${rule}".`));
+      if (isBroadShellRule(rule)) out.push(finding('SL003', s, `Allow rule "${rule}".`));
     }
     if (d.enableAllProjectMcpServers === true) {
-      out.push(finding('AF004', s, 'enableAllProjectMcpServers is true.'));
+      out.push(finding('SL004', s, 'enableAllProjectMcpServers is true.'));
     }
   }
   if (s.client === 'codex') {
     const check = (label, approval, sandbox) => {
       if (approval === 'never' && sandbox === 'danger-full-access') {
-        out.push(finding('AF001', s, `${label}approval_policy "never" with sandbox_mode "danger-full-access": commands run with full access and no approval.`));
+        out.push(finding('SL001', s, `${label}approval_policy "never" with sandbox_mode "danger-full-access": commands run with full access and no approval.`));
       } else if (sandbox === 'danger-full-access') {
-        out.push(finding('AF005', s, `${label}sandbox_mode is "danger-full-access".`));
+        out.push(finding('SL005', s, `${label}sandbox_mode is "danger-full-access".`));
       }
     };
     check('', d.approval_policy, d.sandbox_mode);
@@ -138,7 +138,7 @@ export function checkItem(item) {
   const d = item.details;
   if (item.kind === 'mcp-server') {
     if (item.scope === 'project') {
-      out.push(finding('AF015', item, `Declared in ${item.source}.`));
+      out.push(finding('SL015', item, `Declared in ${item.source}.`));
     }
     const cmd = d.command ? baseName(d.command) : null;
     const argv = d.args ?? [];
@@ -147,26 +147,26 @@ export function checkItem(item) {
     if (cmd && RUNNERS[cmd]) {
       const pkg = packageArg(cmd, argv);
       if (pkg && !isPinned(pkg, RUNNERS[cmd])) {
-        out.push(finding('AF010', item, `Runs "${cmd} ${pkg}" with no fixed version, so each start may fetch new code.`));
+        out.push(finding('SL010', item, `Runs "${cmd} ${pkg}" with no fixed version, so each start may fetch new code.`));
       }
     }
     if (cmd === 'docker' || cmd === 'podman') {
       const joined = argv.join(' ');
       if (/--privileged\b/.test(joined) || /(-v|--volume)[ =]\/:\//.test(joined) || /docker\.sock/.test(joined) || /--(pid|network)[ =]host\b/.test(joined)) {
-        out.push(finding('AF014', item, 'Container is started with privileged mode, the host root, the Docker socket or host networking.'));
+        out.push(finding('SL014', item, 'Container is started with privileged mode, the host root, the Docker socket or host networking.'));
       }
     }
     const full = [d.command ?? '', ...argv].join(' ');
-    if (PIPE_TO_SHELL.test(full)) out.push(finding('AF013', item, 'The server command pipes a download into an interpreter.'));
+    if (PIPE_TO_SHELL.test(full)) out.push(finding('SL013', item, 'The server command pipes a download into an interpreter.'));
 
     if (d.url) {
       try {
         const u = new URL(d.url);
         if (u.protocol === 'http:' && !isLocalHost(u.hostname)) {
-          out.push(finding('AF011', item, `URL host ${u.hostname} is reached over http://.`));
+          out.push(finding('SL011', item, `URL host ${u.hostname} is reached over http://.`));
         }
         if (u.username || u.password || [...u.searchParams.keys()].some((k) => SECRET_KEY.test(k))) {
-          out.push(finding('AF012', item, 'URL contains credentials or a secret-looking query parameter.'));
+          out.push(finding('SL012', item, 'URL contains credentials or a secret-looking query parameter.'));
         }
       } catch { /* not a URL */ }
     }
@@ -174,32 +174,32 @@ export function checkItem(item) {
       for (const [k, v] of Object.entries(map ?? {})) {
         if (isReference(v)) continue;
         if (looksLikeSecretValue(v) || (SECRET_KEY.test(k) && v.length >= 8 && !/^(true|false|\d+)$/i.test(v))) {
-          out.push(finding('AF012', item, `${where}.${k} holds a literal value that looks like a secret.`));
+          out.push(finding('SL012', item, `${where}.${k} holds a literal value that looks like a secret.`));
         }
       }
     }
     argv.forEach((a, i) => {
-      if (looksLikeSecretValue(a)) out.push(finding('AF012', item, `Argument ${i + 1} looks like a secret.`));
+      if (looksLikeSecretValue(a)) out.push(finding('SL012', item, `Argument ${i + 1} looks like a secret.`));
       else if (/^--?[\w-]*(token|key|secret|password)[\w-]*=(.{8,})$/i.test(a) && !isReference(a.split('=').slice(1).join('='))) {
-        out.push(finding('AF012', item, `Argument "${a.split('=')[0]}" carries a literal secret.`));
+        out.push(finding('SL012', item, `Argument "${a.split('=')[0]}" carries a literal secret.`));
       } else if (SECRET_FLAG.test(a) && argv[i + 1] && !argv[i + 1].startsWith('-') && !isReference(argv[i + 1]) && !looksLikeSecretValue(argv[i + 1])) {
-        out.push(finding('AF012', item, `Argument "${a}" is followed by a literal secret.`));
+        out.push(finding('SL012', item, `Argument "${a}" is followed by a literal secret.`));
       }
     });
   }
 
   if (item.kind === 'hook') {
     const c = d.command ?? '';
-    if (PIPE_TO_SHELL.test(c)) out.push(finding('AF021', item, `${d.event} hook pipes a download into an interpreter.`));
-    else if (c) out.push(finding('AF020', item, `${d.event} hook${d.matcher ? ` (matcher ${d.matcher})` : ''} runs: ${truncate(redact(c), 120)}`));
-    if (looksLikeSecretValue(c)) out.push(finding('AF012', item, 'Hook command contains a secret-looking value.'));
+    if (PIPE_TO_SHELL.test(c)) out.push(finding('SL021', item, `${d.event} hook pipes a download into an interpreter.`));
+    else if (c) out.push(finding('SL020', item, `${d.event} hook${d.matcher ? ` (matcher ${d.matcher})` : ''} runs: ${truncate(redact(c), 120)}`));
+    if (looksLikeSecretValue(c)) out.push(finding('SL012', item, 'Hook command contains a secret-looking value.'));
   }
 
   if (item.kind === 'skill' || item.kind === 'command' || item.kind === 'subagent') {
     const hits = matchLines(d.text ?? '', DANGEROUS_TEXT);
-    if (hits.length) out.push(finding('AF040', item, `Found: ${hits.join('; ')}.`));
+    if (hits.length) out.push(finding('SL040', item, `Found: ${hits.join('; ')}.`));
     const review = matchLines(d.text ?? '', REVIEW_TEXT);
-    if (review.length) out.push(finding('AF041', item, `Found: ${review.join('; ')}. Often harmless.`));
+    if (review.length) out.push(finding('SL041', item, `Found: ${review.join('; ')}. Often harmless.`));
   }
   return out;
 }

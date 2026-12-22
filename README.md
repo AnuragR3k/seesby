@@ -1,14 +1,14 @@
-# agentfleet
+# Strayload
 
 See every MCP server, skill, plugin and hook your AI coding agents can load,
 flag risky settings, and catch changes between scans.
 
-Working name. v0.1, not published to npm yet.
+v0.1, not published to npm yet.
 
 ## Use
 
 ```bash
-node bin/agentfleet.js scan
+node bin/strayload.js scan
 ```
 
 Needs Node 18 or later. No dependencies, no account.
@@ -18,7 +18,7 @@ Needs Node 18 or later. No dependencies, no account.
 - `--fail-on high` exits 2 on high or critical findings, for CI
 - `--only-cwd` skips the other projects your agents remember
 - `--no-save` leaves the drift baseline alone
-- `agentfleet rules` lists every rule
+- `strayload rules` lists every rule
 
 ## What it covers
 
@@ -39,7 +39,7 @@ Top 10 for Agentic Applications.
 - It makes no network requests.
 - Detected secrets are redacted. Detection is pattern-based, so check `--json`
   output before sharing it.
-- The baseline in `~/.agentfleet/state.json` holds names, paths and hashes, not
+- The baseline in `~/.strayload/state.json` holds names, paths and hashes, not
   config values.
 
 ## Limits

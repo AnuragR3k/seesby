@@ -1,11 +1,11 @@
 {
-  "name": "agentfleet-video",
+  "name": "strayload-video",
   "version": "1.0.0",
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
     "dev": "remotion studio",
-    "render": "remotion render src/index.ts HowItWorks out/how-agentfleet-works.mp4"
+    "render": "remotion render src/index.ts HowItWorks out/how-strayload-works.mp4"
   },
   "dependencies": {
     "@remotion/cli": "4.0.550",

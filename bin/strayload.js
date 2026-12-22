@@ -3,11 +3,11 @@ import { scan } from '../src/scan.js';
 import { toJson, toText } from '../src/report.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
 
-const HELP = `agentfleet — see every tool your AI coding agents can load
+const HELP = `strayload — see every tool your AI coding agents can load
 
 Usage:
-  agentfleet scan [options]
-  agentfleet rules
+  strayload scan [options]
+  strayload rules
 
 Scans Claude Code, Claude Desktop, Codex, Cursor, VS Code and Windsurf configs
 on this machine. Read-only: it never starts MCP servers and sends nothing anywhere.
@@ -77,7 +77,7 @@ function main() {
   }
   if (o.failOn) {
     const limit = SEVERITIES.indexOf(o.failOn);
-    if (result.findings.some((f) => SEVERITIES.indexOf(f.severity) <= limit && f.rule !== 'AF032')) return 2;
+    if (result.findings.some((f) => SEVERITIES.indexOf(f.severity) <= limit && f.rule !== 'SL032')) return 2;
   }
   return 0;
 }

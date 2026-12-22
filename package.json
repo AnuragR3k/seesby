@@ -1,10 +1,10 @@
 {
-  "name": "agentfleet",
+  "name": "strayload",
   "version": "0.1.0",
   "description": "See every MCP server, skill, plugin and hook your AI coding agents can load, flag risky settings, and catch changes between scans.",
   "type": "module",
   "bin": {
-    "agentfleet": "bin/agentfleet.js"
+    "strayload": "bin/strayload.js"
   },
   "files": [
     "bin",
@@ -14,7 +14,7 @@
   ],
   "scripts": {
     "test": "node --test test/",
-    "scan": "node bin/agentfleet.js scan"
+    "scan": "node bin/strayload.js scan"
   },
   "engines": {
     "node": ">=18"

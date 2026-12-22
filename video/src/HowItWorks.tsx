@@ -71,7 +71,7 @@ const Intro = () => {
 
 const Scan = () => {
   const f = useCurrentFrame();
-  const cmd = "agentfleet scan";
+  const cmd = "strayload scan";
   const typed = cmd.slice(0, Math.floor(interpolate(f, [30, 66], [0, cmd.length], clamp)));
   const rows = [
     ["claude-code", "58 skills, 5 plugins, 1 MCP server"],
@@ -198,7 +198,7 @@ const Drift = () => {
 
 const End = () => (
   <AbsoluteFill style={{ background: C.ink, color: C.bg, padding: "0 150px", justifyContent: "center" }}>
-    <In at={6}><div style={{ fontSize: 190, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1 }}>agentfleet</div></In>
+    <In at={6}><div style={{ fontSize: 190, fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1 }}>strayload</div></In>
     <In at={22}><div style={{ fontSize: 68, marginTop: 40 }}>Know what your AI agents can load.</div></In>
   </AbsoluteFill>
 );
