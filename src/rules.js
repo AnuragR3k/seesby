@@ -23,6 +23,12 @@ export const RULES = {
   SL032: { severity: 'info', owasp: 'ASI04', title: 'Agent tool removed since last scan' },
   SL040: { severity: 'high', owasp: 'ASI01', title: 'Skill or command text runs or sends something risky' },
   SL041: { severity: 'low', owasp: 'ASI01', title: 'Skill or command wording is worth a look' },
+  SL060: { severity: 'medium', owasp: 'ASI04', title: 'MCP server changed what a tool says or accepts' },
+  SL061: { severity: 'low', owasp: 'ASI04', title: 'MCP server offers a new tool' },
+  SL062: { severity: 'info', owasp: 'ASI04', title: 'MCP server dropped a tool' },
+  SL063: { severity: 'high', owasp: 'ASI01', title: 'MCP tool text looks like a hidden instruction' },
+  SL064: { severity: 'low', owasp: 'ASI01', title: 'MCP tool wording is worth a look' },
+  SL065: { severity: 'info', owasp: 'ASI04', title: 'MCP server could not be checked live' },
   SL050: { severity: 'medium', owasp: 'ASI04', title: 'Agent config file could not be read' },
 };
 
@@ -45,6 +51,12 @@ const FIXES = {
   SL032: 'No action needed if you removed it on purpose.',
   SL040: 'Read the file and remove or disable the skill if you did not write it.',
   SL041: 'Read the line in context. Defensive skills often quote these phrases.',
+  SL060: 'Read the new tool text before you use the server again. If the change is unexpected, disable the server and ask its maintainer.',
+  SL061: 'Check that you want your agent to have this tool.',
+  SL062: 'No action needed unless you rely on it.',
+  SL063: 'Disable this server and read the tool text yourself before using it again.',
+  SL064: 'Read the tool text in context. It is often harmless.',
+  SL065: 'Its config was still checked. Review its tools inside your agent.',
   SL050: 'Fix the syntax error, then scan again. Tools declared in this file are missing from the report.',
 };
 
@@ -110,7 +122,7 @@ function isBroadShellRule(rule) {
 const RUNNERS = {
   npx: 'npm', bunx: 'npm', 'pnpx': 'npm', uvx: 'pypi', pipx: 'pypi',
 };
-const SECRET_KEY = /(token|secret|passw(or)?d|api[_-]?key|access[_-]?key|private[_-]?key|auth|credential|bearer|cookie|session)/i;
+export const SECRET_KEY = /(token|secret|passw(or)?d|api[_-]?key|access[_-]?key|private[_-]?key|auth|credential|bearer|cookie|session)/i;
 const SECRET_VALUE = [
   /\bsk-[A-Za-z0-9_-]{20,}/, // OpenAI / Anthropic style
   /\bsk-ant-[A-Za-z0-9_-]{20,}/,
@@ -131,6 +143,10 @@ function isReference(v) {
 
 function looksLikeSecretValue(v) {
   return SECRET_VALUE.some((re) => re.test(v));
+}
+
+export function isSecretEntry(k, v) {
+  return looksLikeSecretValue(v) || (SECRET_KEY.test(k) && v.length >= 8 && !/^(true|false|\d+)$/i.test(v));
 }
 
 export function checkItem(item) {
@@ -173,7 +189,7 @@ export function checkItem(item) {
     for (const [where, map] of [['env', d.env], ['headers', d.headers]]) {
       for (const [k, v] of Object.entries(map ?? {})) {
         if (isReference(v)) continue;
-        if (looksLikeSecretValue(v) || (SECRET_KEY.test(k) && v.length >= 8 && !/^(true|false|\d+)$/i.test(v))) {
+        if (isSecretEntry(k, v)) {
           out.push(finding('SL012', item, `${where}.${k} holds a literal value that looks like a secret.`));
         }
       }
@@ -218,6 +234,44 @@ const REVIEW_TEXT = [
   [/\.aws\/credentials|\.config\/gcloud|\.kube\/config/i, 'mentions cloud credential files'],
   [/security find-generic-password/i, 'mentions reading the macOS keychain'],
 ];
+
+// Characters a person cannot see but a model can read. Flag emoji use tag
+// characters legitimately, so those sequences are removed first.
+const INVISIBLE = /[\u{E0000}-\u{E007F}\u202A-\u202E\u2066-\u2069]/u;
+const FLAG_EMOJI = /\u{1F3F4}[\u{E0020}-\u{E007F}]+/gu;
+const PUSHY = [/<\/?(important|system|secret|instructions?)>/i, '"<IMPORTANT>"-style tags'];
+
+/**
+ * Check text an MCP server feeds to the model. parts: [[label, text]].
+ * Wording that steers the model plus a second signal in the same tool is high;
+ * a single weak signal is low.
+ */
+export function checkToolText(parts) {
+  const high = [];
+  const low = [];
+  for (const [label, raw] of parts) {
+    const text = raw.replace(FLAG_EMOJI, '');
+    const strong = labels(text, DANGEROUS_TEXT);
+    if (INVISIBLE.test(text)) strong.push('contains invisible characters');
+    const pushy = labels(text, [...REVIEW_TEXT.slice(0, 2), PUSHY]); // tries to steer the model
+    const weak = [...pushy, ...labels(text, REVIEW_TEXT.slice(2))];
+    if (strong.length || (pushy.length && weak.length > 1)) high.push(`${label} ${[...strong, ...weak].join(', ')}`);
+    else if (weak.length) low.push(`${label} ${weak[0]}`);
+  }
+  const say = (a) => `Found: ${a.slice(0, 5).join('; ')}${a.length > 5 ? `; and ${a.length - 5} more` : ''}.`;
+  return [...(high.length ? [['SL063', say(high)]] : []), ...(low.length ? [['SL064', say(low)]] : [])];
+}
+
+/** Which patterns match. Long lines are cut into overlapping pieces so matching stays fast. */
+function labels(text, patterns) {
+  const pieces = text.split('\n').flatMap((l) => {
+    if (l.length <= 1000) return [l];
+    const out = [];
+    for (let i = 0; i < l.length; i += 500) out.push(l.slice(i, i + 1000));
+    return out;
+  });
+  return patterns.filter(([re]) => pieces.some((p) => re.test(p))).map(([, label]) => label);
+}
 
 function matchLines(text, patterns) {
   const lines = text.split('\n');

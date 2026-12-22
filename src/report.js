@@ -1,4 +1,4 @@
-import { tilde } from './util.js';
+import { tilde, cleanName } from './util.js';
 import { redact, redactArgs } from './rules.js';
 
 /** Public view of an item: no env/header values, no file contents. */
@@ -88,6 +88,20 @@ export function toText(result, { color = false, minSeverity = 'low', verbose = f
   else lines.push(bold('Drift') + `  Since ${d.previousScan?.slice(0, 16).replace('T', ' ')}: ${d.changed} changed, ${d.added} new, ${d.removed} removed.`);
   lines.push('');
 
+  if (result.live) {
+    lines.push(bold('Live check'));
+    if (!result.live.servers.length) lines.push('  No MCP servers to ask.');
+    for (const s of result.live.servers) {
+      let what = s.reason;
+      if (s.status === 'ok') {
+        const n = `${s.tools} ${s.tools === 1 ? 'tool' : 'tools'}`;
+        what = s.baseline ? `${n}. ${d.saved ? 'Saved as the baseline.' : 'First check, not saved.'}` : `${n}: ${s.changed} changed, ${s.added} new, ${s.removed} removed.`;
+      }
+      lines.push(`  ${s.client.padEnd(15)} ${bold(cleanName(s.name))}  ${s.status === 'ok' ? '' : s.status === 'failed' ? 'Failed. ' : 'Not checked. '}${what}`);
+    }
+    lines.push('');
+  }
+
   // Findings.
   const shown = result.findings.filter((f) => order.indexOf(f.severity) <= minIdx);
   lines.push(bold('Findings'));
@@ -104,8 +118,17 @@ export function toText(result, { color = false, minSeverity = 'low', verbose = f
   const cnt = result.counts;
   lines.push(`${cnt.critical} critical, ${cnt.high} high, ${cnt.medium} medium, ${cnt.low} low, ${cnt.info} info` +
     (hidden ? `  (${hidden} below "${minSeverity}" hidden; use --all)` : ''));
-  lines.push(`Scanned ${result.sources.length} config files across ${result.projects.length} project folders. Nothing left this machine.`);
+  lines.push(`Scanned ${result.sources.length} config files across ${result.projects.length} project folders. ${footer(result.live)}`);
   return lines.join('\n');
+}
+
+function footer(live) {
+  if (!live) return 'Nothing left this machine.';
+  return [
+    live.servers.some((s) => s.remote && s.status !== 'skipped') && 'Contacted the remote MCP servers above without credentials.',
+    live.network && 'Local servers had network access.',
+    'Your scan results stayed on this machine.',
+  ].filter(Boolean).join(' ');
 }
 
 function plural(kind, n) {

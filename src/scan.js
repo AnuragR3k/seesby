@@ -5,6 +5,7 @@ import { collectCodex, codexProjects } from './collectors/codex.js';
 import { collectMcpJson } from './collectors/mcp-json.js';
 import { checkItem, checkSettings, finding, SEVERITIES } from './rules.js';
 import { loadState, saveState, diff } from './drift.js';
+import { checkServers, evaluate } from './live/index.js';
 
 export function defaultStatePath(home) {
   return path.join(home, '.strayload', 'state.json');
@@ -15,6 +16,24 @@ export function defaultStatePath(home) {
  * opts: { home, cwd, projects: extra dirs, platform, env, statePath, saveState: bool, allProjects: bool }
  */
 export function scan(opts = {}) {
+  return report(collect(opts), opts);
+}
+
+/**
+ * Same as scan(), and also asks each MCP server for its tools.
+ * Extra opts: { liveNet: bool, liveTimeout: ms, onStart(servers) }
+ */
+export async function scanLive(opts = {}) {
+  const c = collect(opts);
+  opts.onStart?.(c.items.filter((i) => i.kind === 'mcp-server' && !i.details.disabled));
+  const live = await checkServers(c.items, {
+    home: c.home, platform: opts.platform ?? process.platform, pathVar: c.env.PATH ?? process.env.PATH ?? '/usr/bin:/bin',
+    net: opts.liveNet, timeout: opts.liveTimeout,
+  });
+  return report(c, opts, live);
+}
+
+function collect(opts) {
   const home = opts.home ?? os.homedir();
   const cwd = opts.cwd ?? process.cwd();
   const platform = opts.platform ?? process.platform;
@@ -35,6 +54,10 @@ export function scan(opts = {}) {
   const parts = [collectClaudeCode(ctx), collectCodex(ctx), collectMcpJson(ctx)];
 
   const items = dedupe(parts.flatMap((p) => p.items));
+  return { home, env, projects, parts, items };
+}
+
+function report({ home, projects, parts, items }, opts, liveResults) {
   const settings = parts.flatMap((p) => p.settings);
   const sources = [...new Set(parts.flatMap((p) => p.sources))].sort();
 
@@ -48,7 +71,13 @@ export function scan(opts = {}) {
   const prev = loadState(statePath);
   const drift = diff(prev, items);
   findings.push(...drift.findings);
-  if (opts.saveState !== false) saveState(statePath, items);
+
+  // A scan without --live keeps the live baseline for servers still configured.
+  const ids = new Set(items.map((i) => i.id));
+  const prevLive = Object.fromEntries(Object.entries(prev?.live ?? {}).filter(([id]) => ids.has(id)));
+  const live = liveResults ? evaluate(liveResults, prevLive) : null;
+  if (live) findings.push(...live.findings);
+  if (opts.saveState !== false) saveState(statePath, items, { live: live?.state ?? prevLive });
 
   findings.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.rule.localeCompare(b.rule));
 
@@ -62,6 +91,7 @@ export function scan(opts = {}) {
     items,
     findings,
     counts,
+    ...(live ? { live: { network: !!opts.liveNet, servers: live.summary } } : {}),
     drift: { baseline: drift.baseline, saved: opts.saveState !== false, previousScan: drift.previousScan ?? null, added: drift.added.length, changed: drift.changed.length, removed: drift.removed.length },
   };
 }

@@ -120,6 +120,12 @@ export function hashDir(dir) {
   return h.digest('hex');
 }
 
+/** Text from outside, made safe for a terminal: no control or invisible characters. */
+export function cleanName(s, max = 64) {
+  const out = String(s).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '?');
+  return out.length > max ? out.slice(0, max - 1) + '…' : out;
+}
+
 export function tilde(p, home) {
   if (home && p.startsWith(home + path.sep)) return '~' + p.slice(home.length);
   return p;

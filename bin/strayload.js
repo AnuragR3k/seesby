@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { scan } from '../src/scan.js';
+import { scan, scanLive } from '../src/scan.js';
 import { toJson, toText } from '../src/report.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
 
@@ -10,7 +10,15 @@ Usage:
   strayload rules
 
 Scans Claude Code, Claude Desktop, Codex, Cursor, VS Code and Windsurf configs
-on this machine. Read-only: it never starts MCP servers and sends nothing anywhere.
+on this machine. By default it only reads files: no servers started, nothing sent.
+
+Live check (off by default):
+  --live               Ask each MCP server for its tools and report changes since
+                       last time. Local servers run in a sandbox (Linux, needs
+                       bwrap) with no home folder, secrets or network. Remote
+                       servers are contacted without credentials.
+  --live-net           Like --live, but local servers get network access. Needed
+                       for npx and uvx servers, which download their code.
 
 Options:
   --json               Print machine-readable JSON (no secret values)
@@ -30,6 +38,8 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '-h' || a === '--help') o.help = true;
+    else if (a === '--live') o.live = true;
+    else if (a === '--live-net') o.live = o.liveNet = true;
     else if (a === '--json') o.json = true;
     else if (a === '-v' || a === '--verbose') o.verbose = true;
     else if (a === '--all') o.min = 'info';
@@ -48,7 +58,7 @@ function parseArgs(argv) {
   return o;
 }
 
-function main() {
+async function main() {
   let o;
   try {
     o = parseArgs(process.argv.slice(2));
@@ -69,7 +79,9 @@ function main() {
     return 1;
   }
 
-  const result = scan({ projects: o.projects, allProjects: !o.onlyCwd, saveState: !o.noSave });
+  const opts = { projects: o.projects, allProjects: !o.onlyCwd, saveState: !o.noSave, liveNet: o.liveNet };
+  if (o.live) opts.onStart = (s) => process.stderr.write(`Checking ${s.length} MCP ${s.length === 1 ? 'server' : 'servers'} live...\n`);
+  const result = o.live ? await scanLive(opts) : scan(opts);
   if (o.json) process.stdout.write(toJson(result) + '\n');
   else {
     const color = !o.noColor && process.stdout.isTTY && !process.env.NO_COLOR;
@@ -82,4 +94,4 @@ function main() {
   return 0;
 }
 
-process.exitCode = main();
+process.exitCode = await main();

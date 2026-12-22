@@ -12,9 +12,9 @@ export function loadState(file) {
   return null;
 }
 
-/** Only ids, hashes and names are stored: no config values, no secrets. */
-export function saveState(file, items, now = new Date()) {
-  const state = { version: VERSION, scannedAt: now.toISOString(), items: {} };
+/** Only ids, hashes and names are stored: no config values, no tool text, no secrets. */
+export function saveState(file, items, { live = {}, now = new Date() } = {}) {
+  const state = { version: VERSION, scannedAt: now.toISOString(), items: {}, live };
   for (const it of items) {
     state.items[it.id] = { hash: it.hash, kind: it.kind, name: it.name, client: it.client, scope: it.scope, project: it.project, source: it.source };
   }
