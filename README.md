@@ -5,20 +5,19 @@ hooks. Strayload flags risky settings and tells you what changed since you last
 approved it.
 
 ```bash
-npx github:AnuragR3k/strayload scan
+npx strayload scan
 ```
 
-[![The Strayload website: "Your coding agents load more than you can see. Strayload lists all of it."](.github/images/site.png)](https://strayload.vercel.app)
+[![The Strayload website: "Your coding agents load more than you can see. Strayload lists all of it."](https://raw.githubusercontent.com/AnuragR3k/strayload/main/.github/images/site.png)](https://strayload.vercel.app)
 
 | What is loaded? | What changed? | What looks risky? |
 |---|---|---|
-| ![Servers, skills, hooks and plugins listed under Claude Code and Cursor](.github/images/loaded.png) | ![A skill whose fingerprint differs from the last scan](.github/images/changed.png) | ![An MCP server package with no fixed version](.github/images/risky.png) |
+| ![Servers, skills, hooks and plugins listed under Claude Code and Cursor](https://raw.githubusercontent.com/AnuragR3k/strayload/main/.github/images/loaded.png) | ![A skill whose fingerprint differs from the last scan](https://raw.githubusercontent.com/AnuragR3k/strayload/main/.github/images/changed.png) | ![An MCP server package with no fixed version](https://raw.githubusercontent.com/AnuragR3k/strayload/main/.github/images/risky.png) |
 
 These are from the website, [strayload.vercel.app](https://strayload.vercel.app).
 
 No account, no dependencies. A normal scan only reads files and sends nothing.
 Needs Node 18 or later. Version 0.1 is early: expect rough edges.
-It is not on npm yet, so the command above runs it from GitHub.
 
 ```text
 strayload scan
@@ -62,7 +61,7 @@ The first scan is saved as your starting point. After that, anything new,
 changed or removed is reported on every scan until you approve it:
 
 ```bash
-npx github:AnuragR3k/strayload approve
+npx strayload approve
 ```
 
 This accepts everything the last scan showed. To accept one item, add its name,
@@ -87,7 +86,7 @@ A server can change what its tools say without any file changing on your
 machine. The live check catches that:
 
 ```bash
-npx github:AnuragR3k/strayload scan --live
+npx strayload scan --live
 ```
 
 It asks each server for its tool list, compares it with the list you approved, and flags

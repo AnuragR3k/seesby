@@ -603,7 +603,7 @@ class Page {
     this.raf = requestAnimationFrame(step);
   }
   copy = async () => {
-    const text = 'npx github:AnuragR3k/strayload scan';
+    const text = 'npx strayload scan';
     let ok = false;
     try {
       await navigator.clipboard.writeText(text);

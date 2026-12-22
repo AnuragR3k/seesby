@@ -7,7 +7,7 @@ import { VERSION, cleanName, shortName } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
 
 // How to run this again: npx leaves no "strayload" command behind.
-const COMMAND = process.env.npm_command === 'exec' ? 'npx github:AnuragR3k/strayload' : 'strayload';
+const COMMAND = process.env.npm_command === 'exec' ? 'npx strayload' : 'strayload';
 
 const HELP = `strayload — see every tool your AI coding agents can load
 
