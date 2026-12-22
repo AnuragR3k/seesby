@@ -150,7 +150,7 @@ const SYSTEM_DIR = /^(\/usr|\/bin|\/sbin|\/opt\/homebrew|\/nix|[A-Za-z]:\\Window
  * as logs, and programs in system folders are left out.
  */
 export function commandScripts(command, { home, project, pluginRoot, cwd = project }) {
-  const vars = { HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: pluginRoot, GEMINI_PROJECT_DIR: project, PLUGIN_ROOT: pluginRoot, COPILOT_PLUGIN_ROOT: pluginRoot };
+  const vars = { HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: pluginRoot, GEMINI_PROJECT_DIR: project, PLUGIN_ROOT: pluginRoot, COPILOT_PLUGIN_ROOT: pluginRoot, CURSOR_PLUGIN_ROOT: pluginRoot, CURSOR_PROJECT_DIR: project };
   const words = (s) => (s.match(/(?:[^\s"';&|()<>]|"[^"]*"|'[^']*')+/g) ?? []).map((w) => w.replace(/["']/g, ''));
   const all = words(command).flatMap((w) => (/\s/.test(w) ? [w, ...words(w)] : [w]));
   const out = new Map();

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { collectClaudeCode, claudeProjects } from './collectors/claude-code.js';
 import { collectCodex, codexProjects } from './collectors/codex.js';
 import { collectMcpJson } from './collectors/mcp-json.js';
+import { collectCursor, cursorProjects } from './collectors/cursor.js';
 import { collectGemini, geminiProjects } from './collectors/gemini.js';
 import { collectCopilot, copilotProjects, collectShared } from './collectors/copilot.js';
 import { findFolders } from './instructions.js';
@@ -54,14 +55,19 @@ function collect(opts) {
     for (const p of geminiProjects(geminiHome ?? home)) projectSet.add(path.resolve(p));
     for (const p of copilotProjects(home, copilotHome)) projectSet.add(path.resolve(p));
   }
+  const seen = new Set(projectSet);
+  if (opts.allProjects !== false) for (const p of cursorProjects(home, platform, env)) projectSet.add(path.resolve(p));
+  const viaCursor = [...projectSet].filter((p) => !seen.has(p));
   projectSet.delete(path.resolve(home)); // home is user scope, not a project
   const projects = [...projectSet].sort();
 
   const { folders, cut } = findFolders(projects);
   const ctx = { home, folders, projects, platform, env, codexHome, geminiHome, copilotHome };
-  const parts = [collectClaudeCode(ctx), collectCodex(ctx), collectGemini(ctx), collectCopilot(ctx), collectMcpJson(ctx), collectShared(ctx)];
+  const parts = [collectClaudeCode(ctx), collectCodex(ctx), collectGemini(ctx), collectCopilot(ctx), collectCursor(ctx), collectMcpJson(ctx), collectShared(ctx)];
 
   const items = dedupe(parts.flatMap((p) => p.items));
+  // 0.1.0 did not look in folders only Cursor knows. See drift.js.
+  for (const it of items) if (viaCursor.some((p) => it.project === p || it.project?.startsWith(p + path.sep))) it.track = 'cursor';
   return { home, env, projects, cut, parts, items };
 }
 

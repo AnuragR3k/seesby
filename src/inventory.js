@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { sha256, stableStringify, readTree, commandScripts, readText, listDir, isDir } from './util.js';
+import { sha256, stableStringify, readTree, commandScripts, readText, listDir, isDir, exists } from './util.js';
 
 /**
  * Inventory item shape:
@@ -92,20 +92,24 @@ export function instructionItems(base, names, { found, linkedFrom, ...ctx }, pre
 /** One-file entries such as slash commands, subagents or rule files. */
 export function markdownItems(dir, kind, ctx, namePrefix = '', ext = /\.mdc?$/) {
   const items = [];
+  const add = (full, prefix) => {
+    const name = path.basename(full);
+    if (!ext.test(name)) return;
+    const text = readText(full) ?? '';
+    items.push(makeItem({
+      ...ctx, kind, name: prefix + name.replace(ext, ''), source: full,
+      hashInput: sha256(text), details: { text: text.slice(0, 200_000) },
+    }));
+  };
   const walk = (d, prefix) => {
     for (const e of listDir(d)) {
       const full = path.join(d, e.name);
       if (e.isDirectory()) walk(full, prefix + e.name + ':');
-      else if (ext.test(e.name)) {
-        const text = readText(full) ?? '';
-        items.push(makeItem({
-          ...ctx, kind, name: prefix + e.name.replace(ext, ''), source: full,
-          hashInput: sha256(text), details: { text: text.slice(0, 200_000) },
-        }));
-      }
+      else add(full, prefix);
     }
   };
-  walk(dir, namePrefix);
+  if (exists(dir) && !isDir(dir)) add(dir, namePrefix); // a plugin may name one file
+  else walk(dir, namePrefix);
   return items;
 }
 
@@ -123,7 +127,7 @@ export function hookItems(hooks, ctx, namePrefix = '') {
       list.forEach((h, hi) => {
         if (!h || typeof h !== 'object') return;
         const command = typeof h.command === 'string' ? h.command : null;
-        const details = { event, matcher: g?.matcher ?? null, type: h.type ?? 'command', command, url: h.url ?? null, ...(ctx.client === 'copilot' && h.prompt ? { prompt: String(h.prompt) } : {}) };
+        const details = { event, matcher: g?.matcher ?? null, type: h.type ?? 'command', command, url: h.url ?? null, ...(['copilot', 'cursor'].includes(ctx.client) && h.prompt ? { prompt: String(h.prompt) } : {}) };
         // Copilot hooks may start in a folder of their own, relative to the project.
         const cwd = ctx.client === 'copilot' && ctx.project && typeof h.cwd === 'string' ? path.resolve(ctx.project, h.cwd) : ctx.cwd;
         const scripts = command ? commandScripts(command, { ...ctx, cwd }) : [];

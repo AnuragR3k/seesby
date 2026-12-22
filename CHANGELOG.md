@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Covers Cursor fully: skills, plugins, hooks, commands, subagents, worktree setup
+  commands and risky settings, on top of servers and project rules.
+- Scans the folders you have opened in Cursor.
+- No longer reports `Bearer ${env:TOKEN}` in a header as a written secret.
+
 ## 0.1.0
 
 First version.

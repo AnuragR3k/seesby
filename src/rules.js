@@ -22,6 +22,7 @@ export const RULES = {
   SL013: { severity: 'high', owasp: 'ASI05', title: 'Downloads and runs a script from the internet' },
   SL014: { severity: 'high', owasp: 'ASI05', title: 'Container gets host-level access' },
   SL015: { severity: 'low', owasp: 'ASI04', title: 'MCP server comes from a repository file' },
+  SL016: { severity: 'medium', owasp: 'ASI05', title: 'Agent sandbox is opened wide' },
   SL020: { severity: 'info', owasp: 'ASI05', title: 'Hook runs a command automatically' },
   SL021: { severity: 'high', owasp: 'ASI05', title: 'Hook downloads and runs code' },
   SL022: { severity: 'high', owasp: 'ASI05', title: 'Hook script runs or sends something risky' },
@@ -42,21 +43,22 @@ export const RULES = {
 };
 
 const FIXES = {
-  SL001: 'Turn approvals back on (Claude Code: remove defaultMode "bypassPermissions"; Codex: use approval_policy "on-request" with sandbox "workspace-write"; Copilot: set defaultPermissionMode to "manual"). Use bypass only inside a disposable container.',
+  SL001: 'Turn approvals back on (Claude Code: remove defaultMode "bypassPermissions"; Codex: use approval_policy "on-request" with sandbox "workspace-write"; Copilot: set defaultPermissionMode to "manual"; Cursor: set approvalMode to "allowlist"). Use bypass only inside a disposable container.',
   SL002: 'Remove skipDangerousModePermissionPrompt so the warning shows each time.',
   SL003: 'Replace the wildcard with specific commands, for example "npm test".',
   SL004: 'Claude Code: set enableAllProjectMcpServers to false. Gemini CLI: set security.folderTrust.enabled to true. Then approve projects one by one.',
-  SL005: 'Use sandbox_mode "workspace-write" or "read-only" unless you are inside a disposable VM or container.',
+  SL005: 'Codex: use sandbox_mode "workspace-write" or "read-only". Cursor: use type "workspace_readwrite". Leave the sandbox off only if you are inside a disposable VM or container.',
   SL006: 'Allow the exact commands you need instead, for example "python3 build.py". These programs can run or fetch anything.',
   SL007: 'Remove the setting unless you added it. Whoever runs that address can read your prompts, code and API key.',
   SL008: 'Check that this is a gateway you or your company set up. It can read your prompts, code and API key.',
-  SL009: 'Remove "trust": true from this server, so you see each tool call before it runs.',
+  SL009: 'Gemini CLI: remove "trust": true from this server. Cursor: list the exact tools instead. Then you see other tool calls before they run.',
   SL010: 'Pin an exact version, for example "pkg@1.4.2". Without one, each start may fetch new code.',
   SL011: 'Use an https:// URL for remote MCP servers.',
   SL012: 'Move the value into an environment variable or secret manager and reference it as ${VAR}. Rotate the exposed secret.',
   SL013: 'Install the tool from a pinned package or a checked-in script instead of piping a download into a shell.',
   SL014: 'Drop --privileged, host root mounts and docker.sock mounts from the server command.',
   SL015: 'Review project-scoped servers before approving them; anyone who can change the repo can change this file.',
+  SL016: 'Allow only the addresses and folders the work needs. Commands in the sandbox run without asking.',
   SL020: 'Check that you know what this hook does; it runs without asking.',
   SL021: 'Do not fetch and run remote code from hooks; vendor the script into the repo instead.',
   SL022: 'Read the script. If you did not write it, remove the hook.',
@@ -150,6 +152,16 @@ export function checkSettings(s) {
     }
     for (const name of d.keys ?? []) out.push(finding('SL012', s, `Provider "${name}" holds its key as plain text. Use apiKeyCommand instead.`));
   }
+  if (s.client === 'cursor') {
+    if (d.mode === 'unrestricted') out.push(finding('SL001', s, 'approvalMode is "unrestricted": every tool call runs without asking.'));
+    if (d.sandbox === 'insecure_none') out.push(finding('SL005', s, 'type is "insecure_none".'));
+    for (const c of (d.terminal ?? []).filter((x) => /^[*:\s]+$/.test(x))) out.push(finding('SL003', s, `Allow rule "${c}".`));
+    const anyCode = (d.terminal ?? []).filter((c) => ANY_CODE.test(c.trim().replace(/\s*:?\s*\*+$/, '')));
+    if (anyCode.length) out.push(anyCodeFinding(s, anyCode));
+    if ((d.mcp ?? []).some((m) => /^\*+:\*+$/.test(m.trim()))) out.push(finding('SL009', s, 'The allowlist has "*:*": every tool of every server runs without asking.'));
+    if (d.openNet) out.push(finding('SL016', s, 'networkPolicy.default is "allow": commands can send data to any public address.'));
+    if (d.wide?.length) out.push(finding('SL016', s, `additionalReadwritePaths has ${d.wide.map((p) => `"${p}"`).join(', ')}: commands can change your whole home folder.`));
+  }
   return out;
 }
 
@@ -200,7 +212,7 @@ const SECRET_VALUE = [
 
 function isReference(v) {
   // What is left after "Bearer ${TOKEN}" or "${TOKEN:-}" is filled in must be short.
-  const rest = v.replace(/\$\{[A-Za-z_]\w*(:-([^}]*))?\}|\$[A-Za-z_]\w*/g, (m, a, b) => b ?? '').replace(/^(Bearer|Basic|token)\s*/i, '');
+  const rest = v.replace(/\$\{(?:env:|input:)?[A-Za-z_][\w-]*(:-([^}]*))?\}|\$[A-Za-z_]\w*/g, (m, a, b) => b ?? '').replace(/^(Bearer|Basic|token)\s*/i, '');
   if (rest !== v && rest.length < 8) return true;
   return /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(v) || /^\$\{(env|input):[^}]+\}$/.test(v) || v === '';
 }

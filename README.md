@@ -111,12 +111,18 @@ off by default because it has to start or contact your servers.
 | Codex | yes | yes | yes | user level | `AGENTS.md` | yes |
 | Gemini CLI | yes | yes | extensions | yes | `GEMINI.md` or your own file names | yes |
 | GitHub Copilot CLI | yes | yes | plugins, extensions | yes | `.github/copilot-instructions.md`, `.github/instructions/` | yes |
-| Cursor | yes | no | no | no | project rules | no |
+| Cursor | yes | yes | yes | yes | `.cursor/rules/`, `.cursorrules` | from its files |
 | Claude Desktop, VS Code, Windsurf | yes | no | no | no | no | no |
 
 Copilot also reads `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and
 `.claude/`. Those are listed once, under the agent they are named after. Skills in
 `.agents/skills`, which several agents read, are listed as "Shared".
+
+Cursor also reads `AGENTS.md` and Claude Code's skills, subagents and hooks, which
+are listed under those agents. For Cursor, Strayload checks `permissions.json`,
+`sandbox.json` and the command line settings. It can't see choices made in the
+Cursor app itself, such as "Run Everything" mode or switching a plugin off, or
+rules kept in your Cursor account.
 
 Instruction files are also found in subfolders and in the folders above a
 project, wherever the agent would read them. Files pulled in with `@path` links
@@ -127,6 +133,7 @@ It flags:
 - disabled permission checks, and allow rules that let an agent run any code
 - MCP servers set to skip approval, and repository settings trusted without asking
 - agent traffic sent to another address
+- sandboxes that are switched off or opened to any address
 - unpinned packages, plain-HTTP servers, over-privileged containers
 - secrets in configs
 - downloads piped into a shell, in skills, their scripts, instruction files and

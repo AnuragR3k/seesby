@@ -114,7 +114,7 @@ export function codeRoot(file, home) {
   if (PRIVATE_DIRS.some((p) => within(file, path.join(home, p)))) return null;
   for (let dir = path.dirname(file); dir !== path.dirname(dir); dir = path.dirname(dir)) {
     if (within(home, dir) || path.dirname(dir) === '/') break;
-    if (['package.json', 'pyproject.toml', 'pyvenv.cfg', '.claude-plugin'].some((m) => exists(path.join(dir, m)))) return dir;
+    if (['package.json', 'pyproject.toml', 'pyvenv.cfg', '.claude-plugin', '.cursor-plugin'].some((m) => exists(path.join(dir, m)))) return dir;
     if (exists(path.join(dir, 'lib', 'node_modules')) && exists(path.join(dir, 'bin', 'node'))) return dir;
   }
   return file;
@@ -123,7 +123,7 @@ export function codeRoot(file, home) {
 function pluginRoot(item) {
   if (!item.source) return null;
   const dir = path.dirname(item.source);
-  return path.basename(dir) === '.claude-plugin' ? path.dirname(dir) : dir;
+  return ['.claude-plugin', '.cursor-plugin'].includes(path.basename(dir)) ? path.dirname(dir) : dir;
 }
 
 function privateFiles(root) {
