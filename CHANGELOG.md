@@ -11,5 +11,6 @@ First version.
 - Flags hidden characters, and checks the scripts that skills and hooks run.
 - Flags allow rules that run any code, and agent traffic sent to another address.
 - Reports what is new, changed or removed until you run `strayload approve`.
+- Explains each problem once, worst first, and says what to do first.
 - `--live` checks MCP servers for changed or suspicious tool text, with local
   servers sandboxed on Linux.

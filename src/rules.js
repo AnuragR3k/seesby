@@ -49,7 +49,7 @@ const FIXES = {
   SL006: 'Allow the exact commands you need instead, for example "Bash(python3 build.py)". These programs can run or fetch anything.',
   SL007: 'Remove the setting unless you added it. Whoever runs that address can read your prompts, code and API key.',
   SL008: 'Check that this is a gateway you or your company set up. It can read your prompts, code and API key.',
-  SL010: 'Pin the package to an exact version (for example "pkg@1.4.2") so an update cannot change the code silently.',
+  SL010: 'Pin an exact version, for example "pkg@1.4.2". Without one, each start may fetch new code.',
   SL011: 'Use an https:// URL for remote MCP servers.',
   SL012: 'Move the value into an environment variable or secret manager and reference it as ${VAR}. Rotate the exposed secret.',
   SL013: 'Install the tool from a pinned package or a checked-in script instead of piping a download into a shell.',
@@ -203,7 +203,7 @@ export function checkItem(item) {
     if (cmd && RUNNERS[cmd]) {
       const pkg = packageArg(cmd, argv);
       if (pkg && !isPinned(pkg, RUNNERS[cmd])) {
-        out.push(finding('SL010', item, `Runs "${cmd} ${pkg}" with no fixed version, so each start may fetch new code.`));
+        out.push(finding('SL010', item, `Runs "${cmd} ${pkg}" with no fixed version.`));
       }
     }
     if (cmd === 'docker' || cmd === 'podman') {
@@ -272,7 +272,7 @@ function textFindings(item, parts, dangerRule) {
   const out = [];
   if (danger.length) out.push(finding(dangerRule, item, `Found: ${list(danger)}.`));
   if (review.length) out.push(finding('SL041', item, `Found: ${list(review)}. Often harmless.`));
-  if (hidden.length) out.push(finding('SL042', item, `Found: ${list(hidden.map((h) => h.where + (h.text ? `, which says "${truncate(cleanName(redact(h.text), 200), 100)}"` : '')))}.`));
+  if (hidden.length) out.push(finding('SL042', item, `Found: ${list(hidden.map((h) => `hidden text at ${h.where}` + (h.text ? `, which says "${truncate(cleanName(redact(h.text), 200), 100)}"` : '')))}.`));
   return out;
 }
 

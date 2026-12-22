@@ -3,7 +3,7 @@ import os from 'node:os';
 import { scan, scanLive, defaultStatePath } from '../src/scan.js';
 import { approve } from '../src/drift.js';
 import { toJson, toText } from '../src/report.js';
-import { VERSION, cleanName } from '../src/util.js';
+import { VERSION, cleanName, shortName } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
 
 // How to run this again: npx leaves no "strayload" command behind.
@@ -85,7 +85,7 @@ function runApprove(names) {
     return 1;
   }
   if (!r.approved.length) say('Nothing is waiting for approval.');
-  else say(`Approved ${r.approved.length}:\n${r.approved.map((a) => `  ${a.client} ${a.kind}:${cleanName(a.name, 200)} (${a.what})`).join('\n')}`);
+  else say(`Approved ${r.approved.length}:\n${r.approved.map((a) => `  ${a.client} ${a.kind}:${cleanName(shortName(a.name), 200)} (${a.what})`).join('\n')}`);
   return 0;
 }
 
@@ -121,7 +121,7 @@ async function main() {
   if (o.json) process.stdout.write(toJson(result) + '\n');
   else {
     const color = !o.noColor && process.stdout.isTTY && !process.env.NO_COLOR;
-    process.stdout.write(toText(result, { color, minSeverity: o.min, verbose: o.verbose, command: COMMAND }) + '\n');
+    process.stdout.write(toText(result, { color, minSeverity: o.min, verbose: o.verbose, command: COMMAND, width: Math.min(110, Math.max(60, process.stdout.columns || 100)) }) + '\n');
   }
   if (o.failOn) {
     const limit = SEVERITIES.indexOf(o.failOn);

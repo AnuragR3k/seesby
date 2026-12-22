@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { finding } from './rules.js';
-import { cleanName, isDir } from './util.js';
+import { cleanName, isDir, shortName } from './util.js';
 
 const VERSION = 1;
 // What a saved state knows about. Older states lack some, and a file we did not
@@ -78,9 +78,9 @@ export function diff(prev, items, { projects = [], now = new Date() } = {}) {
   for (const it of removed) pending[it.id] = null;
 
   const findings = [
-    ...changed.map((it) => finding(it.kind === 'instructions' ? 'SL033' : 'SL030', it, `${label(it)} changed since ${it.since}.${scriptNote(it.changedFiles)}`)),
-    ...added.map((it) => finding(it.kind === 'instructions' ? 'SL033' : 'SL031', it, `${label(it)} is new, first seen ${it.since}.`)),
-    ...removed.map((it) => finding('SL032', it, `${label(it)} is gone.`)),
+    ...changed.map((it) => finding(it.kind === 'instructions' ? 'SL033' : 'SL030', it, `Changed since ${it.since}.${scriptNote(it.changedFiles)}`)),
+    ...added.map((it) => finding(it.kind === 'instructions' ? 'SL033' : 'SL031', it, `New, first seen ${it.since}.`)),
+    ...removed.map((it) => finding('SL032', it, 'No longer there.')),
   ];
   return { baseline: false, previousScan: prev.scannedAt, added, changed, removed, findings, pending, approved };
 }
@@ -102,7 +102,7 @@ export function approve(file, names = [], now = new Date()) {
   const unclear = [];
   const picked = new Set(names.length ? [] : waiting);
   for (const name of names) {
-    const ids = waiting.filter((id) => id === name || about(id).name === name || `${about(id).kind}:${about(id).name}` === name || about(id).name?.endsWith(`/${name}`));
+    const ids = waiting.filter((id) => id === name || about(id).name === name || `${about(id).kind}:${about(id).name}` === name || shortName(about(id).name ?? '') === name || about(id).name?.endsWith(`/${name}`));
     if (!ids.length) unknown.push(name);
     else if (ids.length > 1) unclear.push({ name, ids });
     else picked.add(ids[0]);
@@ -140,8 +140,4 @@ function changedFiles(a = {}, b = {}) {
 
 function scriptNote(files) {
   return files.length ? ` Script: ${files.map((f) => cleanName(path.basename(f))).join(', ')}.` : '';
-}
-
-function label(it) {
-  return `${it.kind === 'instructions' ? 'instruction file' : it.kind} "${it.name}"`;
 }

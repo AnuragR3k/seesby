@@ -15,16 +15,20 @@ It is not on npm yet, so this runs it from GitHub.
 ```text
 strayload scan
 
-What your agents can load
-  claude-code     2 commands, 2 hooks, 1 MCP server, 5 plugins, 58 skills
-  cursor          1 MCP server
+Found 1 high, 2 medium, 1 info.
+Do this first: Remote MCP server uses plain HTTP (Cursor, tracker).
 
-Drift  0 changed, 0 new, 0 removed since you last approved.
+What your agents can load
+  Claude Code     1 hook, 1 MCP server, 3 skills
+  Cursor          1 MCP server
+
+Changes  1 changed, 0 new, 0 removed since you last approved.
 
 Findings
-  ● MEDIUM SL010 MCP server package is not pinned to a version
-      mcp-server:files — Runs "npx @modelcontextprotocol/server-filesystem" with
-      no fixed version, so each start may fetch new code.
+  ▲ HIGH SL011 Remote MCP server uses plain HTTP
+      Cursor: ~/.cursor/mcp.json
+        tracker: URL host tracker.example.com is reached over http://.
+      Fix: Use an https:// URL for remote MCP servers. (OWASP ASI04)
 ```
 
 (Shortened example.)
@@ -60,7 +64,8 @@ about the same item.
 
 ## Options
 
-- `--verbose` lists every item, `--all` includes info-level findings
+- `--verbose` lists every item and every place a problem was found
+- `--all` includes info-level findings
 - `--json` prints machine-readable output
 - `--fail-on high` exits 2 on high or critical findings, for CI
 - `--only-cwd` skips the other projects your agents remember

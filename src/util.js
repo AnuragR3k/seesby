@@ -179,6 +179,12 @@ export function cleanName(s, max = 64) {
   return out.length > max ? out.slice(0, max - 1) + '…' : out;
 }
 
+/** A name without the long ID folders that synced skills sit in. */
+export function shortName(name) {
+  const parts = String(name).split('/');
+  return parts.filter((p, i) => i === parts.length - 1 || !/^[0-9a-f]{8}[0-9a-f_-]{16,}$/i.test(p)).join('/');
+}
+
 export function tilde(p, home) {
   if (home && p.startsWith(home + path.sep)) return '~' + p.slice(home.length);
   return p;

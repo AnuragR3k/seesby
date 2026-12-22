@@ -1,4 +1,4 @@
-import { tilde, cleanName } from './util.js';
+import { tilde, cleanName, shortName } from './util.js';
 import { redact, redactArgs } from './rules.js';
 
 /** Public view of an item: no env/header values, no file contents. */
@@ -42,15 +42,64 @@ export function toJson(result) {
 const ICON = { critical: '✖', high: '▲', medium: '●', low: '○', info: '·' };
 const COLOR = { critical: '\x1b[1;31m', high: '\x1b[31m', medium: '\x1b[33m', low: '\x1b[36m', info: '\x1b[2m' };
 
-export function toText(result, { color = false, minSeverity = 'low', verbose = false, command = 'strayload' } = {}) {
+const ORDER = ['critical', 'high', 'medium', 'low', 'info'];
+const CLIENTS = { 'claude-code': 'Claude Code', 'claude-desktop': 'Claude Desktop', codex: 'Codex', cursor: 'Cursor', vscode: 'VS Code', windsurf: 'Windsurf' };
+// Signs that someone is attacking come before settings that make it easier.
+const URGENT = ['SL063', 'SL042', 'SL022', 'SL021', 'SL040', 'SL013'];
+const SHOWN = 5; // items listed for one rule below high, unless --verbose
+
+const clean = (s) => cleanName(s, 4000);
+const clientName = (c) => CLIENTS[c] ?? c;
+
+/** Breaks a sentence over lines. Long words, such as addresses, stay whole. */
+function wrap(text, indent, width) {
+  const out = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    if (line && indent.length + line.length + 1 + word.length > width) {
+      out.push(indent + line);
+      line = word;
+    } else line = line ? `${line} ${word}` : word;
+  }
+  return [...out, indent + line];
+}
+
+/** Findings grouped by rule, worst first: [{ rule, severity, title, fix, list }]. */
+function groupByRule(findings) {
+  const groups = new Map();
+  for (const f of findings) {
+    if (!groups.has(f.rule)) groups.set(f.rule, { rule: f.rule, severity: f.severity, title: f.title, fix: f.fix, owasp: f.owasp, list: [] });
+    groups.get(f.rule).list.push(f);
+  }
+  const rank = (g) => ORDER.indexOf(g.severity) * 100 + (URGENT.includes(g.rule) ? URGENT.indexOf(g.rule) : 50);
+  return [...groups.values()].sort((a, b) => rank(a) - rank(b) || a.rule.localeCompare(b.rule));
+}
+
+const itemName = (f) => (f.item ? clean(shortName(f.item.slice(f.item.indexOf(':') + 1))) : null);
+
+export function toText(result, { color = false, minSeverity = 'low', verbose = false, command = 'strayload', width = 100 } = {}) {
   const c = (sev, s) => (color ? COLOR[sev] + s + '\x1b[0m' : s);
   const bold = (s) => (color ? '\x1b[1m' + s + '\x1b[0m' : s);
   const h = result.home;
-  const order = ['critical', 'high', 'medium', 'low', 'info'];
-  const minIdx = order.indexOf(minSeverity);
+  const minIdx = ORDER.indexOf(minSeverity);
   const lines = [];
+  const say = (text, indent) => lines.push(...wrap(text, indent, width));
+  const head = (title, text) => {
+    const [one, ...rest] = wrap(text, ' '.repeat(title.length + 2), width);
+    lines.push(`${bold(title)}  ${one.trim()}`, ...rest);
+  };
+
+  const groups = groupByRule(result.findings);
+  const top = groups.find((g) => ORDER.indexOf(g.severity) <= ORDER.indexOf('medium'));
+  const first = top?.list[0];
+  const where = first && (itemName(first) ?? tilde(clean(first.source ?? ''), h));
+  const doFirst = top && `Do this first: ${top.title} (${clientName(first.client)}, ${where}${top.list.length > 1 ? `, and ${top.list.length - 1} more` : ''}).`;
 
   lines.push(bold('strayload scan'));
+  lines.push('');
+  const counts = ORDER.filter((s) => result.counts[s]).map((s) => c(s, `${result.counts[s]} ${s}`)).join(', ');
+  lines.push(counts ? `Found ${counts}.` : 'Found no problems.');
+  say(doFirst ?? 'Nothing urgent found.', '');
   lines.push('');
 
   // Inventory summary.
@@ -63,33 +112,34 @@ export function toText(result, { color = false, minSeverity = 'low', verbose = f
   if (!result.items.length) lines.push('  Nothing found.');
   for (const [client, kinds] of Object.entries(byClient).sort()) {
     const parts = Object.entries(kinds).sort().map(([k, n]) => `${n} ${plural(k, n)}`);
-    lines.push(`  ${client.padEnd(15)} ${parts.join(', ')}`);
+    const [head, ...rest] = wrap(parts.join(', '), ' '.repeat(18), width);
+    lines.push(`  ${clientName(client).padEnd(15)} ${head.trim()}`, ...rest);
   }
   lines.push('');
 
   if (verbose) {
     lines.push(bold('Inventory'));
     for (const it of [...result.items].sort((a, b) => a.id.localeCompare(b.id))) {
-      const where = it.project ? ` [${tilde(it.project, h)}]` : '';
+      const folder = it.project ? ` [${clean(tilde(it.project, h))}]` : '';
       let what = '';
       if (it.kind === 'mcp-server') {
         const d = it.details;
         what = d.url ? safeUrl(d.url) : [d.command, ...redactArgs(d.args ?? [])].filter(Boolean).join(' ');
         if (d.disabled) what += ' (disabled)';
       }
-      lines.push(`  ${it.client}/${it.scope}${where} ${it.kind} ${bold(it.name)}${what ? '  ' + what : ''}`);
+      lines.push(`  ${clientName(it.client)}, ${it.scope}${folder}: ${plural(it.kind, 1)} ${bold(clean(shortName(it.name)))}${what ? '  ' + clean(what) : ''}`);
     }
     lines.push('');
   }
 
-  // Drift summary.
+  // What waits for approval.
   const d = result.drift;
-  if (d.baseline) lines.push(bold('Drift') + (d.saved ? '  First scan: saved a baseline. Run again later to see what changed.' : '  No baseline yet, and none saved (--no-save).'));
+  if (d.baseline) head('Changes', d.saved ? 'First scan: saved as your starting point. Run again later to see what changed.' : 'No starting point yet, and none saved (--no-save).');
   else {
     const live = (result.live?.servers ?? []).filter((s) => s.changed || s.added || s.removed).length;
     const waiting = d.changed + d.added + d.removed + live;
-    lines.push(bold('Drift') + `  ${d.changed} changed, ${d.added} new, ${d.removed} removed since you last approved.`);
-    if (waiting && d.saved) lines.push('  These stay until you approve them. Read the findings below, then run:', `    ${command} approve          all of them`, `    ${command} approve <name>   just one`);
+    head('Changes', waiting ? `${d.changed} changed, ${d.added} new, ${d.removed} removed since you last approved.` : 'Nothing changed since you last approved.');
+    if (waiting && d.saved) lines.push('  These stay until you approve them. Read the findings, then run:', `    ${command} approve          all of them`, `    ${command} approve <name>   just one`);
   }
   lines.push('');
 
@@ -102,28 +152,38 @@ export function toText(result, { color = false, minSeverity = 'low', verbose = f
         const n = `${s.tools} ${s.tools === 1 ? 'tool' : 'tools'}`;
         what = s.baseline ? `${n}. ${d.saved ? 'Saved as the baseline.' : 'First check, not saved.'}` : `${n}: ${s.changed} changed, ${s.added} new, ${s.removed} removed.`;
       }
-      lines.push(`  ${s.client.padEnd(15)} ${bold(cleanName(s.name))}  ${s.status === 'ok' ? '' : s.status === 'failed' ? 'Failed. ' : 'Not checked. '}${what}`);
+      lines.push(`  ${clientName(s.client).padEnd(15)} ${bold(cleanName(shortName(s.name)))}  ${s.status === 'ok' ? '' : s.status === 'failed' ? 'Failed. ' : 'Not checked. '}${what}`);
     }
     lines.push('');
   }
 
-  // Findings.
-  const shown = result.findings.filter((f) => order.indexOf(f.severity) <= minIdx);
+  // Findings: each problem once, then the files and items it applies to.
   lines.push(bold('Findings'));
-  if (!shown.length) lines.push('  No issues at this level.');
-  for (const f of shown) {
-    const where = [f.client, f.scope, f.project ? tilde(f.project, h) : null].filter(Boolean).join(' · ');
-    lines.push(`  ${c(f.severity, ICON[f.severity] + ' ' + f.severity.toUpperCase())} ${f.rule} ${bold(f.title)}`);
-    lines.push(`      ${f.item ? f.item + ' — ' : ''}${f.detail}`);
-    lines.push(`      ${where}${f.source ? ' · ' + tilde(f.source, h) : ''}`);
-    lines.push(`      Fix: ${f.fix}  (OWASP ${f.owasp})`);
+  const shown = groups.filter((g) => ORDER.indexOf(g.severity) <= minIdx);
+  if (!shown.length) lines.push('  No issues at this level.', '');
+  for (const g of shown) {
+    lines.push(`  ${c(g.severity, ICON[g.severity] + ' ' + g.severity.toUpperCase())} ${g.rule} ${bold(g.title)}`);
+    const all = verbose || ORDER.indexOf(g.severity) <= ORDER.indexOf('high');
+    const list = all ? g.list : g.list.slice(0, SHOWN);
+    let file = null;
+    for (const f of list) {
+      const at = `${clientName(f.client)}${f.source ? `: ${clean(tilde(f.source, h))}` : ''}`;
+      if (at !== file) lines.push(`      ${at}`);
+      file = at;
+      say(clean(`${f.item ? `${itemName(f)}: ` : ''}${f.item ? f.detail.replace(/^Found: /, '') : f.detail}`), '        ');
+    }
+    const more = g.list.length - list.length;
+    if (more) lines.push(`      ${more} more like this. Add --verbose to list them.`);
+    say(`Fix: ${g.fix} (OWASP ${g.owasp})`, '      ');
+    lines.push('');
   }
-  const hidden = result.findings.length - shown.length;
-  lines.push('');
-  const cnt = result.counts;
-  lines.push(`${cnt.critical} critical, ${cnt.high} high, ${cnt.medium} medium, ${cnt.low} low, ${cnt.info} info` +
-    (hidden ? `  (${hidden} below "${minSeverity}" hidden; use --all)` : ''));
-  lines.push(`Scanned ${result.sources.length} config files across ${result.projects.length} project folders. ${footer(result.live)}`);
+
+  const hidden = groups.filter((g) => !shown.includes(g)).reduce((n, g) => n + g.list.length, 0);
+  if (hidden) lines.push(`${hidden} below "${minSeverity}" not shown. Add --all to see ${hidden === 1 ? 'it' : 'them'}.`);
+  const files = result.sources.length;
+  const dirs = result.projects.length;
+  say(`Scanned ${files} config ${files === 1 ? 'file' : 'files'} and ${dirs} project ${dirs === 1 ? 'folder' : 'folders'}. ${footer(result.live)}`, '');
+  if (doFirst && lines.length > 30) say(doFirst, ''); // the top has scrolled away
   return lines.join('\n');
 }
 
