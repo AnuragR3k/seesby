@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { scan, scanLive } from '../src/scan.js';
 import { toJson, toText } from '../src/report.js';
+import { VERSION } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
 
 const HELP = `strayload — see every tool your AI coding agents can load
@@ -30,6 +31,7 @@ Options:
   --no-save            Do not update the drift baseline
   --fail-on <severity> Exit 2 if any finding is at or above this severity (for CI)
   --no-color           Plain output
+  --version            Print the version
   -h, --help           Show this help
 `;
 
@@ -38,6 +40,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '-h' || a === '--help') o.help = true;
+    else if (a === '--version') o.version = true;
     else if (a === '--live') o.live = true;
     else if (a === '--live-net') o.live = o.liveNet = true;
     else if (a === '--json') o.json = true;
@@ -65,6 +68,10 @@ async function main() {
   } catch (e) {
     process.stderr.write(e.message + '\n\n' + HELP);
     return 1;
+  }
+  if (o.version) {
+    process.stdout.write(VERSION + '\n');
+    return 0;
   }
   if (o.help || !o.cmd) {
     process.stdout.write(HELP);

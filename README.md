@@ -1,23 +1,54 @@
 # Strayload
 
-See every MCP server, skill, plugin and hook your AI coding agents can load,
-flag risky settings, and catch changes between scans.
-
-v0.1, not published to npm yet.
-
-## Use
+See everything your AI coding agents can load: MCP servers, skills, plugins and
+hooks. Strayload flags risky settings and tells you what changed since last time.
 
 ```bash
-node bin/strayload.js scan
+npx strayload scan
 ```
 
-Needs Node 18 or later. No dependencies, no account.
+No account, no dependencies. A normal scan only reads files and sends nothing.
+Needs Node 18 or later. Version 0.1 is early: expect rough edges.
+
+```text
+strayload scan
+
+What your agents can load
+  claude-code     2 commands, 2 hooks, 1 MCP server, 5 plugins, 58 skills
+  cursor          1 MCP server
+
+Drift  Since 2026-12-21 09:12: 1 changed, 0 new, 0 removed.
+
+Findings
+  ● MEDIUM SL010 MCP server package is not pinned to a version
+      mcp-server:files — Runs "npx @modelcontextprotocol/server-filesystem" with
+      no fixed version, so each start may fetch new code.
+```
+
+(Shortened example.)
+
+## Why
+
+Coding agents run with your files, keys and shell, and they load tools from many
+places that nobody lists.
+
+- In August 2025, malicious Nx packages on npm
+  [tried to use developers' own AI tools](https://nx.dev/blog/s1ngularity-postmortem)
+  to search their machines, running them
+  [with permission checks switched off](https://www.stepsecurity.io/blog/supply-chain-security-alert-popular-nx-build-system-package-compromised-with-data-stealing-malware).
+- In early 2026, attackers uploaded
+  [malicious skills to a public agent marketplace](https://unit42.paloaltonetworks.com/openclaw-ai-supply-chain-risk/).
+- An MCP server can
+  [change a tool's description after you approve it](https://invariantlabs.ai/blog/mcp-security-notification-tool-poisoning-attacks),
+  and the agent will follow the new text.
+
+## Options
 
 - `--verbose` lists every item, `--all` includes info-level findings
 - `--json` prints machine-readable output
 - `--fail-on high` exits 2 on high or critical findings, for CI
 - `--only-cwd` skips the other projects your agents remember
-- `--no-save` leaves the drift baseline alone
+- `--no-save` leaves the saved baseline alone
 - `--live` also asks each MCP server for its tools (see below)
 - `strayload rules` lists every rule
 
@@ -27,7 +58,7 @@ A server can change what its tools say without any file changing on your
 machine. The live check catches that:
 
 ```bash
-node bin/strayload.js scan --live
+npx strayload scan --live
 ```
 
 It asks each server for its tool list, compares it with last time, and flags
@@ -79,8 +110,19 @@ Top 10 for Agentic Applications.
 - Very large skills are hashed up to 200 files or 2 MB.
 - Text rules are pattern matches: they miss things and raise false alarms.
 
+## Remove it
+
+Delete `~/.strayload`. Strayload writes nothing else.
+
 ## Develop
 
 ```bash
+git clone https://github.com/AnuragR3k/strayload.git
+cd strayload
 npm test
 ```
+
+There is nothing to install. Report security problems as described in
+[SECURITY.md](SECURITY.md).
+
+MIT licensed.

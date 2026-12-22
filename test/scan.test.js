@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { scan } from '../src/scan.js';
 import { toJson, toText } from '../src/report.js';
 import { parseToml } from '../src/toml.js';
@@ -166,8 +167,8 @@ test('toml parser', () => {
 test('--fail-on exits 2', (t) => {
   const { home, proj, write } = fixture(t);
   write(home, '.claude/settings.json', { permissions: { defaultMode: 'bypassPermissions' } });
-  const bin = path.resolve(import.meta.dirname, '../bin/strayload.js');
-  const env = { PATH: process.env.PATH, HOME: home };
+  const bin = fileURLToPath(new URL('../bin/strayload.js', import.meta.url));
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home };
   const p = spawnSync(process.execPath, [bin, 'scan', '--no-save', '--fail-on', 'high'], { cwd: proj, env, encoding: 'utf8' });
   assert.equal(p.status, 2, p.stderr);
   assert.ok(!fs.existsSync(path.join(home, '.strayload')));

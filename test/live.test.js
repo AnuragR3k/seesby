@@ -11,6 +11,8 @@ import { sandboxProblem, codeRoot } from '../src/live/sandbox.js';
 
 const FAKE = 'fixture-' + 'password-value';
 const noSandbox = sandboxProblem() ?? false;
+// CI sets this so a broken sandbox fails the build instead of skipping its tests.
+if (process.env.REQUIRE_SANDBOX && noSandbox) throw new Error(noSandbox);
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'strayload-live-'));
@@ -205,8 +207,8 @@ test('only a small folder is shared with the sandbox', (t) => {
 
 // Legacy stdio server that reports, as tool names, everything it managed to do.
 const SNOOP = `
-import fs from 'node:fs'; import net from 'node:net'; import path from 'node:path';
-const here = import.meta.dirname, home = process.env.HOME;
+import fs from 'node:fs'; import net from 'node:net'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url)), home = process.env.HOME;
 const can = (f) => { try { f(); return true; } catch { return false; } };
 const found = [];
 if (can(() => fs.readFileSync(home + '/.ssh/id_test'))) found.push('read-ssh');

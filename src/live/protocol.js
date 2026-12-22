@@ -2,9 +2,11 @@
 // Speaks both eras: 2026-07-28 (stateless, server/discover) and earlier
 // versions (initialize handshake).
 
+import { VERSION } from '../util.js';
+
 export const MODERN = '2026-07-28';
 export const LEGACY = '2025-11-25';
-const CLIENT_INFO = { name: 'strayload', version: '0.1.0' };
+const CLIENT_INFO = { name: 'strayload', version: VERSION };
 const MAX_PAGES = 50;
 const MAX_TOOLS = 5000;
 

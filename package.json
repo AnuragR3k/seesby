@@ -10,10 +10,11 @@
     "bin",
     "src",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test test/scan.test.js test/live.test.js",
     "scan": "node bin/strayload.js scan"
   },
   "engines": {
@@ -28,5 +29,13 @@
     "cursor",
     "supply-chain"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AnuragR3k/strayload.git"
+  },
+  "homepage": "https://github.com/AnuragR3k/strayload#readme",
+  "bugs": {
+    "url": "https://github.com/AnuragR3k/strayload/issues"
+  }
 }
