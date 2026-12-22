@@ -8,9 +8,17 @@ approved it.
 npx github:AnuragR3k/strayload scan
 ```
 
+[![The Strayload website: "Your coding agents load more than you can see. Strayload lists all of it."](.github/images/site.png)](https://strayload.vercel.app)
+
+| What is loaded? | What changed? | What looks risky? |
+|---|---|---|
+| ![Servers, skills, hooks and plugins listed under Claude Code and Cursor](.github/images/loaded.png) | ![A skill whose fingerprint differs from the last scan](.github/images/changed.png) | ![An MCP server package with no fixed version](.github/images/risky.png) |
+
+These are from the website, [strayload.vercel.app](https://strayload.vercel.app).
+
 No account, no dependencies. A normal scan only reads files and sends nothing.
 Needs Node 18 or later. Version 0.1 is early: expect rough edges.
-It is not on npm yet, so this runs it from GitHub.
+It is not on npm yet, so the command above runs it from GitHub.
 
 ```text
 strayload scan
