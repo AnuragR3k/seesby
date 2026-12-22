@@ -10,6 +10,6 @@ First version.
 - Flags risky settings, unpinned packages, secrets in configs and risky skill text.
 - Flags hidden characters, and checks the scripts that skills and hooks run.
 - Flags allow rules that run any code, and agent traffic sent to another address.
-- Reports what changed between scans.
+- Reports what is new, changed or removed until you run `strayload approve`.
 - `--live` checks MCP servers for changed or suspicious tool text, with local
   servers sandboxed on Linux.

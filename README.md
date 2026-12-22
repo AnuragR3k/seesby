@@ -1,7 +1,8 @@
 # Strayload
 
 See everything your AI coding agents can load: MCP servers, skills, plugins and
-hooks. Strayload flags risky settings and tells you what changed since last time.
+hooks. Strayload flags risky settings and tells you what changed since you last
+approved it.
 
 ```bash
 npx github:AnuragR3k/strayload scan
@@ -18,7 +19,7 @@ What your agents can load
   claude-code     2 commands, 2 hooks, 1 MCP server, 5 plugins, 58 skills
   cursor          1 MCP server
 
-Drift  Since 2026-12-21 09:12: 1 changed, 0 new, 0 removed.
+Drift  0 changed, 0 new, 0 removed since you last approved.
 
 Findings
   ● MEDIUM SL010 MCP server package is not pinned to a version
@@ -43,13 +44,27 @@ places that nobody lists.
   [change a tool's description after you approve it](https://invariantlabs.ai/blog/mcp-security-notification-tool-poisoning-attacks),
   and the agent will follow the new text.
 
+## Approving changes
+
+The first scan is saved as your starting point. After that, anything new,
+changed or removed is reported on every scan until you approve it:
+
+```bash
+npx github:AnuragR3k/strayload approve
+```
+
+This accepts everything the last scan showed. To accept one item, add its name,
+such as `approve release-notes`. A change made after that scan is not accepted;
+it shows up in the next one. Approving a change does not hide other findings
+about the same item.
+
 ## Options
 
 - `--verbose` lists every item, `--all` includes info-level findings
 - `--json` prints machine-readable output
 - `--fail-on high` exits 2 on high or critical findings, for CI
 - `--only-cwd` skips the other projects your agents remember
-- `--no-save` leaves the saved baseline alone
+- `--no-save` does not save the scan, so there is nothing new to approve
 - `--live` also asks each MCP server for its tools (see below)
 - `strayload rules` lists every rule
 
@@ -62,7 +77,7 @@ machine. The live check catches that:
 npx github:AnuragR3k/strayload scan --live
 ```
 
-It asks each server for its tool list, compares it with last time, and flags
+It asks each server for its tool list, compares it with the list you approved, and flags
 tool text that looks like a hidden instruction. It never calls a tool. It is
 off by default because it has to start or contact your servers.
 
@@ -119,6 +134,8 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 - Past 2,000 files or 20 MB in one skill, only file names and sizes are compared.
 - It reads the script a hook names, not other files that script loads. Files that
   `CLAUDE.md` imports, and instruction files in subfolders, are not read.
+- Anything that can write to your home folder, agents included, can run `approve`
+  or edit the baseline.
 - Text rules are pattern matches: they miss things and raise false alarms.
 
 ## Remove it

@@ -42,7 +42,7 @@ export function toJson(result) {
 const ICON = { critical: '✖', high: '▲', medium: '●', low: '○', info: '·' };
 const COLOR = { critical: '\x1b[1;31m', high: '\x1b[31m', medium: '\x1b[33m', low: '\x1b[36m', info: '\x1b[2m' };
 
-export function toText(result, { color = false, minSeverity = 'low', verbose = false } = {}) {
+export function toText(result, { color = false, minSeverity = 'low', verbose = false, command = 'strayload' } = {}) {
   const c = (sev, s) => (color ? COLOR[sev] + s + '\x1b[0m' : s);
   const bold = (s) => (color ? '\x1b[1m' + s + '\x1b[0m' : s);
   const h = result.home;
@@ -85,7 +85,12 @@ export function toText(result, { color = false, minSeverity = 'low', verbose = f
   // Drift summary.
   const d = result.drift;
   if (d.baseline) lines.push(bold('Drift') + (d.saved ? '  First scan: saved a baseline. Run again later to see what changed.' : '  No baseline yet, and none saved (--no-save).'));
-  else lines.push(bold('Drift') + `  Since ${d.previousScan?.slice(0, 16).replace('T', ' ')}: ${d.changed} changed, ${d.added} new, ${d.removed} removed.`);
+  else {
+    const live = (result.live?.servers ?? []).filter((s) => s.changed || s.added || s.removed).length;
+    const waiting = d.changed + d.added + d.removed + live;
+    lines.push(bold('Drift') + `  ${d.changed} changed, ${d.added} new, ${d.removed} removed since you last approved.`);
+    if (waiting && d.saved) lines.push('  These stay until you approve them. Read the findings below, then run:', `    ${command} approve          all of them`, `    ${command} approve <name>   just one`);
+  }
   lines.push('');
 
   if (result.live) {

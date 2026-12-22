@@ -69,15 +69,15 @@ function report({ home, projects, parts, items }, opts, liveResults) {
 
   const statePath = opts.statePath ?? defaultStatePath(home);
   const prev = loadState(statePath);
-  const drift = diff(prev, items);
+  const drift = diff(prev, items, { projects });
   findings.push(...drift.findings);
 
-  // A scan without --live keeps the live baseline for servers still configured.
-  const ids = new Set(items.map((i) => i.id));
+  // A scan without --live keeps what was approved live for servers still on the list.
+  const ids = new Set([...items.map((i) => i.id), ...Object.keys(drift.approved)]);
   const prevLive = Object.fromEntries(Object.entries(prev?.live ?? {}).filter(([id]) => ids.has(id)));
   const live = liveResults ? evaluate(liveResults, prevLive) : null;
   if (live) findings.push(...live.findings);
-  if (opts.saveState !== false) saveState(statePath, items, { live: live?.state ?? prevLive });
+  if (opts.saveState !== false) saveState(statePath, drift, { live: { ...prevLive, ...live?.state }, livePending: live?.pending });
 
   findings.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.rule.localeCompare(b.rule));
 

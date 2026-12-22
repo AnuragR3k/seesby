@@ -81,14 +81,16 @@ const PART = { description: 'description', inputs: 'inputs', other: 'labels or o
 const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : undefined);
 
 /**
- * Compare live results with the last ones.
- * Returns { findings, summary, state }; servers that could not be checked keep
- * their earlier fingerprint so the next good check still sees the change.
+ * Compare live results with the approved ones.
+ * Returns { findings, summary, state, pending }. state is what stays approved: a
+ * server that changed, or could not be checked, keeps its earlier fingerprint, so
+ * the change shows until someone approves the new one in pending.
  */
 export function evaluate(results, prevLive = {}, now = new Date()) {
   const findings = [];
   const summary = [];
   const state = [];
+  const pending = [];
   for (const r of results) {
     const { item } = r;
     const prev = own(prevLive, item.id);
@@ -100,7 +102,6 @@ export function evaluate(results, prevLive = {}, now = new Date()) {
       continue;
     }
     const fp = r.print;
-    state.push([item.id, { checkedAt: now.toISOString(), ...fp }]);
     row.tools = r.count;
 
     for (const [rule, detail] of r.hits) findings.push(finding(rule, item, detail));
@@ -124,9 +125,13 @@ export function evaluate(results, prevLive = {}, now = new Date()) {
       if (removed.length) findings.push(finding('SL062', item, `Gone${since}: ${list(removed)}.`));
       Object.assign(row, { changed: changed.length, added: added.length, removed: removed.length });
     }
+    const latest = { checkedAt: now.toISOString(), ...fp };
+    const differs = row.changed || row.added || row.removed;
+    state.push([item.id, differs ? prev : latest]);
+    if (differs) pending.push([item.id, latest]);
     summary.push(row);
   }
-  return { findings, summary, state: Object.fromEntries(state) };
+  return { findings, summary, state: Object.fromEntries(state), pending: Object.fromEntries(pending) };
 }
 
 /** Every string the model would read, labelled by where it came from. */

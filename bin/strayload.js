@@ -1,17 +1,26 @@
 #!/usr/bin/env node
-import { scan, scanLive } from '../src/scan.js';
+import os from 'node:os';
+import { scan, scanLive, defaultStatePath } from '../src/scan.js';
+import { approve } from '../src/drift.js';
 import { toJson, toText } from '../src/report.js';
-import { VERSION } from '../src/util.js';
+import { VERSION, cleanName } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
+
+// How to run this again: npx leaves no "strayload" command behind.
+const COMMAND = process.env.npm_command === 'exec' ? 'npx github:AnuragR3k/strayload' : 'strayload';
 
 const HELP = `strayload — see every tool your AI coding agents can load
 
 Usage:
   strayload scan [options]
+  strayload approve [name...]
   strayload rules
 
 Scans Claude Code, Claude Desktop, Codex, Cursor, VS Code and Windsurf configs
 on this machine. By default it only reads files: no servers started, nothing sent.
+
+Anything new, changed or removed is reported on every scan until you approve it.
+strayload approve accepts what the last scan showed, or only the items you name.
 
 Live check (off by default):
   --live               Ask each MCP server for its tools and report changes since
@@ -28,7 +37,7 @@ Options:
   --min <severity>     Lowest severity to show: critical|high|medium|low|info (default: low)
   --project <dir>      Also scan this project folder (repeatable)
   --only-cwd           Scan only the current folder, not every project the agents remember
-  --no-save            Do not update the drift baseline
+  --no-save            Do not save this scan
   --fail-on <severity> Exit 2 if any finding is at or above this severity (for CI)
   --no-color           Plain output
   --version            Print the version
@@ -36,7 +45,7 @@ Options:
 `;
 
 function parseArgs(argv) {
-  const o = { cmd: null, projects: [], min: 'low' };
+  const o = { cmd: null, names: [], projects: [], min: 'low' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '-h' || a === '--help') o.help = true;
@@ -53,12 +62,31 @@ function parseArgs(argv) {
     else if (a === '--fail-on') o.failOn = argv[++i];
     else if (a === '--no-color') o.noColor = true;
     else if (!a.startsWith('-') && !o.cmd) o.cmd = a;
+    else if (!a.startsWith('-') && o.cmd === 'approve') o.names.push(a);
     else throw new Error(`Unknown option: ${a}`);
   }
   for (const k of ['min', 'failOn']) {
     if (o[k] && !SEVERITIES.includes(o[k])) throw new Error(`--${k === 'min' ? 'min' : 'fail-on'} must be one of ${SEVERITIES.join(', ')}`);
   }
   return o;
+}
+
+function runApprove(names) {
+  const say = (s) => process.stdout.write(s + '\n');
+  const r = approve(defaultStatePath(os.homedir()), names);
+  if (!r) {
+    say('Nothing to approve yet. Run a scan first.');
+    return 0;
+  }
+  for (const n of r.unknown) say(`Nothing called "${cleanName(n)}" is waiting for approval.`);
+  for (const { name, ids } of r.unclear) say(`"${cleanName(name)}" matches ${ids.length} items. Use one of these instead, in quotes:\n${ids.map((i) => `  ${cleanName(i, 400)}`).join('\n')}`);
+  if (r.unknown.length || r.unclear.length) {
+    say('Nothing was approved.');
+    return 1;
+  }
+  if (!r.approved.length) say('Nothing is waiting for approval.');
+  else say(`Approved ${r.approved.length}:\n${r.approved.map((a) => `  ${a.client} ${a.kind}:${cleanName(a.name, 200)} (${a.what})`).join('\n')}`);
+  return 0;
 }
 
 async function main() {
@@ -81,6 +109,7 @@ async function main() {
     for (const [id, r] of Object.entries(RULES)) process.stdout.write(`${id}  ${r.severity.padEnd(8)} ${r.owasp}  ${r.title}\n`);
     return 0;
   }
+  if (o.cmd === 'approve') return runApprove(o.names);
   if (o.cmd !== 'scan') {
     process.stderr.write(`Unknown command: ${o.cmd}\n\n${HELP}`);
     return 1;
@@ -92,7 +121,7 @@ async function main() {
   if (o.json) process.stdout.write(toJson(result) + '\n');
   else {
     const color = !o.noColor && process.stdout.isTTY && !process.env.NO_COLOR;
-    process.stdout.write(toText(result, { color, minSeverity: o.min, verbose: o.verbose }) + '\n');
+    process.stdout.write(toText(result, { color, minSeverity: o.min, verbose: o.verbose, command: COMMAND }) + '\n');
   }
   if (o.failOn) {
     const limit = SEVERITIES.indexOf(o.failOn);

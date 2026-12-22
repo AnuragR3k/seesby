@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { finding } from './rules.js';
-import { cleanName } from './util.js';
+import { cleanName, isDir } from './util.js';
 
 const VERSION = 1;
 // What a saved state knows about. Older states lack some, and a file we did not
@@ -16,22 +16,39 @@ export function loadState(file) {
   return null;
 }
 
-/** Only ids, hashes and names are stored: no config values, no tool text, no secrets. */
-export function saveState(file, items, { live = {}, now = new Date() } = {}) {
-  const state = { version: VERSION, scannedAt: now.toISOString(), tracks: TRACKS, items: {}, live };
-  for (const it of items) {
-    state.items[it.id] = { hash: it.hash, kind: it.kind, name: it.name, client: it.client, scope: it.scope, project: it.project, source: it.source, ...(it.files ? { files: it.files } : {}) };
-  }
+function writeState(file, state) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = file + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
   fs.renameSync(tmp, file);
-  return state;
 }
 
-export function diff(prev, items) {
-  if (!prev) return { baseline: true, added: [], changed: [], removed: [], findings: [] };
+const entry = (it, day) => ({
+  hash: it.hash, kind: it.kind, name: it.name, client: it.client, scope: it.scope, project: it.project, source: it.source, ...(it.files ? { files: it.files } : {}), since: day,
+});
+
+/**
+ * Save a scan. items and live are what the person approved; pending and
+ * livePending are what this scan showed that differs from it (null: removed).
+ * Only ids, hashes and names are stored: no config values, no tool text, no secrets.
+ */
+export function saveState(file, drift, { live = {}, livePending = {}, now = new Date() } = {}) {
+  const { approved: items, pending } = drift;
+  writeState(file, { version: VERSION, scannedAt: now.toISOString(), tracks: TRACKS, items, pending, live, livePending });
+}
+
+/**
+ * Compare a scan with what was approved. The first scan is approved as it is.
+ * projects: folders this scan looked at, so tools in others are not called gone.
+ */
+export function diff(prev, items, { projects = [], now = new Date() } = {}) {
+  const day = now.toISOString().slice(0, 10);
+  if (!prev) {
+    return { baseline: true, added: [], changed: [], removed: [], findings: [], pending: {}, approved: Object.fromEntries(items.map((it) => [it.id, entry(it, day)])) };
+  }
   const knows = (t) => (prev.tracks ?? []).includes(t);
+  const approved = { ...prev.items };
+  const pending = {};
   const added = [];
   const changed = [];
   const current = new Set();
@@ -39,24 +56,82 @@ export function diff(prev, items) {
     current.add(it.id);
     const old = prev.items[it.id];
     if (!old) {
-      if (it.kind !== 'instructions' || knows('instructions')) added.push(it);
+      if (it.kind === 'instructions' && !knows('instructions')) approved[it.id] = entry(it, day);
+      else {
+        const seen = prev.pending?.[it.id]?.since ?? day;
+        pending[it.id] = entry(it, seen);
+        added.push({ ...it, since: seen });
+      }
       continue;
     }
     const files = knows('hook-scripts') ? changedFiles(old.files, it.files) : [];
     const hash = old.hash !== it.hash && (!it.big || knows('big-skills'));
-    if (hash || files.length) changed.push({ ...it, changedFiles: files });
+    if (hash || files.length) {
+      pending[it.id] = entry(it, day);
+      changed.push({ ...it, changedFiles: files, since: old.since ?? prev.scannedAt?.slice(0, 10) });
+    } else approved[it.id] = entry(it, old.since ?? prev.scannedAt?.slice(0, 10) ?? day);
   }
+  const looked = new Set(projects);
   const removed = Object.entries(prev.items)
-    .filter(([id]) => !current.has(id))
+    .filter(([id, v]) => !current.has(id) && (!v.project || looked.has(path.resolve(v.project)) || !isDir(v.project)))
     .map(([id, v]) => ({ id, ...v }));
+  for (const it of removed) pending[it.id] = null;
 
-  const since = prev.scannedAt ? ` since ${prev.scannedAt.slice(0, 10)}` : '';
   const findings = [
-    ...changed.map((it) => finding(it.kind === 'instructions' ? 'SL033' : 'SL030', it, `${label(it)} changed${since}.${scriptNote(it.changedFiles)}`)),
-    ...added.map((it) => finding(it.kind === 'instructions' ? 'SL033' : 'SL031', it, `${label(it)} appeared${since}.`)),
-    ...removed.map((it) => finding('SL032', it, `${label(it)} is gone${since}.`)),
+    ...changed.map((it) => finding(it.kind === 'instructions' ? 'SL033' : 'SL030', it, `${label(it)} changed since ${it.since}.${scriptNote(it.changedFiles)}`)),
+    ...added.map((it) => finding(it.kind === 'instructions' ? 'SL033' : 'SL031', it, `${label(it)} is new, first seen ${it.since}.`)),
+    ...removed.map((it) => finding('SL032', it, `${label(it)} is gone.`)),
   ];
-  return { baseline: false, previousScan: prev.scannedAt, added, changed, removed, findings };
+  return { baseline: false, previousScan: prev.scannedAt, added, changed, removed, findings, pending, approved };
+}
+
+/**
+ * Approve what the last scan showed: everything, or the items named. Nothing is
+ * read again, so a change made after that scan still shows up in the next one.
+ * Returns { approved: [{ id, what }], unknown, unclear: [{ name, ids }] }, or null
+ * before the first scan. If any name is unknown or unclear, nothing is approved.
+ */
+export function approve(file, names = [], now = new Date()) {
+  const state = loadState(file);
+  if (!state) return null;
+  const pending = state.pending ?? {};
+  const livePending = state.livePending ?? {};
+  const waiting = [...new Set([...Object.keys(pending), ...Object.keys(livePending)])];
+  const about = (id) => pending[id] ?? state.items[id] ?? {};
+  const unknown = [];
+  const unclear = [];
+  const picked = new Set(names.length ? [] : waiting);
+  for (const name of names) {
+    const ids = waiting.filter((id) => id === name || about(id).name === name || `${about(id).kind}:${about(id).name}` === name || about(id).name?.endsWith(`/${name}`));
+    if (!ids.length) unknown.push(name);
+    else if (ids.length > 1) unclear.push({ name, ids });
+    else picked.add(ids[0]);
+  }
+  if (unknown.length || unclear.length) return { approved: [], unknown, unclear };
+
+  const day = now.toISOString().slice(0, 10);
+  const approved = [];
+  for (const id of picked) {
+    const { kind, name, client } = about(id);
+    const what = [];
+    if (Object.hasOwn(pending, id)) {
+      what.push(pending[id] === null ? 'removed' : state.items[id] ? 'changed' : 'new');
+      if (pending[id]) state.items[id] = { ...pending[id], since: day };
+      else {
+        delete state.items[id];
+        delete state.live?.[id];
+      }
+      delete pending[id];
+    }
+    if (Object.hasOwn(livePending, id)) {
+      what.push('live tools changed');
+      state.live[id] = livePending[id];
+      delete livePending[id];
+    }
+    approved.push({ id, kind, name, client, what: what.join(', ') });
+  }
+  if (approved.length) writeState(file, state);
+  return { approved, unknown, unclear };
 }
 
 function changedFiles(a = {}, b = {}) {
