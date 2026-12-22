@@ -3,6 +3,8 @@ import path from 'node:path';
 import { collectClaudeCode, claudeProjects } from './collectors/claude-code.js';
 import { collectCodex, codexProjects } from './collectors/codex.js';
 import { collectMcpJson } from './collectors/mcp-json.js';
+import { collectGemini, geminiProjects } from './collectors/gemini.js';
+import { collectCopilot, copilotProjects, collectShared } from './collectors/copilot.js';
 import { checkItem, checkSettings, finding, SEVERITIES } from './rules.js';
 import { loadState, saveState, diff } from './drift.js';
 import { checkServers, evaluate } from './live/index.js';
@@ -39,6 +41,8 @@ function collect(opts) {
   const platform = opts.platform ?? process.platform;
   const env = opts.env ?? process.env;
   const codexHome = env.CODEX_HOME && !opts.home ? env.CODEX_HOME : undefined;
+  const geminiHome = env.GEMINI_CLI_HOME && !opts.home ? env.GEMINI_CLI_HOME : undefined;
+  const copilotHome = env.COPILOT_HOME && !opts.home ? env.COPILOT_HOME : undefined;
 
   // Projects: the current folder, any given, and (by default) every folder the
   // agents themselves remember.
@@ -46,12 +50,14 @@ function collect(opts) {
   if (opts.allProjects !== false) {
     for (const p of claudeProjects(home)) projectSet.add(path.resolve(p));
     for (const p of codexProjects(home, codexHome)) projectSet.add(path.resolve(p));
+    for (const p of geminiProjects(geminiHome ?? home)) projectSet.add(path.resolve(p));
+    for (const p of copilotProjects(home, copilotHome)) projectSet.add(path.resolve(p));
   }
   projectSet.delete(path.resolve(home)); // home is user scope, not a project
   const projects = [...projectSet].sort();
 
-  const ctx = { home, projects, platform, env, codexHome };
-  const parts = [collectClaudeCode(ctx), collectCodex(ctx), collectMcpJson(ctx)];
+  const ctx = { home, projects, platform, env, codexHome, geminiHome, copilotHome };
+  const parts = [collectClaudeCode(ctx), collectCodex(ctx), collectGemini(ctx), collectCopilot(ctx), collectMcpJson(ctx), collectShared(ctx)];
 
   const items = dedupe(parts.flatMap((p) => p.items));
   return { home, env, projects, parts, items };

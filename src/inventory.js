@@ -36,6 +36,7 @@ export function mcpServerItems(servers, ctx) {
       headers: plainMap(cfg.headers ?? cfg.http_headers),
       envVars: Array.isArray(cfg.env_vars) ? cfg.env_vars.map(String) : [],
       disabled: cfg.disabled === true || cfg.enabled === false,
+      ...(cfg.trusted === true ? { trusted: true } : {}), // set by the Gemini collector
     };
     return makeItem({ ...ctx, kind: 'mcp-server', name, hashInput: details, details });
   });
@@ -61,37 +62,41 @@ export function skillItems(dir, ctx, prefix = '', depth = 0) {
       if (depth < 3) items.push(...skillItems(full, ctx, prefix + e.name + '/', depth + 1));
       continue;
     }
-    const tree = readTree(full);
-    items.push(makeItem({
-      ...ctx, kind: 'skill', name: prefix + e.name, source: skillFile,
-      hashInput: tree.hash, big: tree.big,
-      details: { dir: full, text: text.slice(0, 200_000), files: tree.files.filter((f) => f.path !== 'SKILL.md') },
-    }));
+    items.push(skillItem(full, prefix + e.name, ctx));
   }
   return items;
 }
 
+export function skillItem(dir, name, ctx) {
+  const source = path.join(dir, 'SKILL.md');
+  const tree = readTree(dir);
+  return makeItem({
+    ...ctx, kind: 'skill', name, source, hashInput: tree.hash, big: tree.big,
+    details: { dir, text: (readText(source) ?? '').slice(0, 200_000), files: tree.files.filter((f) => f.path !== 'SKILL.md') },
+  });
+}
+
 /** Files with standing orders for the agent, such as CLAUDE.md or AGENTS.md. */
-export function instructionItems(base, names, ctx) {
+export function instructionItems(base, names, ctx, prefix = '') {
   return names.flatMap((name) => {
     const source = path.join(base, name);
     const text = readText(source);
     if (text == null) return [];
-    return [makeItem({ ...ctx, kind: 'instructions', name, source, hashInput: sha256(text), details: { text: text.slice(0, 200_000) } })];
+    return [makeItem({ ...ctx, kind: 'instructions', name: prefix + name, source, hashInput: sha256(text), details: { text: text.slice(0, 200_000) } })];
   });
 }
 
-/** Markdown-file entries such as slash commands, subagents or rule files. */
-export function markdownItems(dir, kind, ctx, namePrefix = '') {
+/** One-file entries such as slash commands, subagents or rule files. */
+export function markdownItems(dir, kind, ctx, namePrefix = '', ext = /\.mdc?$/) {
   const items = [];
   const walk = (d, prefix) => {
     for (const e of listDir(d)) {
       const full = path.join(d, e.name);
       if (e.isDirectory()) walk(full, prefix + e.name + ':');
-      else if (/\.mdc?$/.test(e.name)) {
+      else if (ext.test(e.name)) {
         const text = readText(full) ?? '';
         items.push(makeItem({
-          ...ctx, kind, name: prefix + e.name.replace(/\.mdc?$/, ''), source: full,
+          ...ctx, kind, name: prefix + e.name.replace(ext, ''), source: full,
           hashInput: sha256(text), details: { text: text.slice(0, 200_000) },
         }));
       }
@@ -115,8 +120,10 @@ export function hookItems(hooks, ctx, namePrefix = '') {
       list.forEach((h, hi) => {
         if (!h || typeof h !== 'object') return;
         const command = typeof h.command === 'string' ? h.command : null;
-        const details = { event, matcher: g?.matcher ?? null, type: h.type ?? 'command', command, url: h.url ?? null };
-        const scripts = command ? commandScripts(command, ctx) : [];
+        const details = { event, matcher: g?.matcher ?? null, type: h.type ?? 'command', command, url: h.url ?? null, ...(ctx.client === 'copilot' && h.prompt ? { prompt: String(h.prompt) } : {}) };
+        // Copilot hooks may start in a folder of their own, relative to the project.
+        const cwd = ctx.client === 'copilot' && ctx.project && typeof h.cwd === 'string' ? path.resolve(ctx.project, h.cwd) : ctx.cwd;
+        const scripts = command ? commandScripts(command, { ...ctx, cwd }) : [];
         const files = Object.fromEntries(scripts.map((s) => [s.path, s.hash]));
         items.push(makeItem({ ...ctx, kind: 'hook', name: `${namePrefix}${event}#${gi}.${hi}`, hashInput: details, files, details: { ...details, scripts } }));
       });

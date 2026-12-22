@@ -52,7 +52,7 @@ async function checkOne(item, { home, pathVar, net, timeout, problem }) {
 }
 
 function publicUrl(raw) {
-  if (raw.includes('${')) return null;
+  if (/\$(\{|[A-Za-z_])/.test(raw)) return null;
   try {
     const u = new URL(raw);
     if (!/^https?:$/.test(u.protocol) || u.username || u.password) return null;

@@ -6,7 +6,8 @@ import { cleanName, isDir, shortName } from './util.js';
 const VERSION = 1;
 // What a saved state knows about. Older states lack some, and a file we did not
 // look at last time is not a change.
-const TRACKS = ['instructions', 'hook-scripts', 'big-skills'];
+const NEW_CLIENTS = ['gemini', 'copilot', 'shared'];
+const TRACKS = ['instructions', 'hook-scripts', 'big-skills', ...NEW_CLIENTS];
 
 export function loadState(file) {
   try {
@@ -56,7 +57,7 @@ export function diff(prev, items, { projects = [], now = new Date() } = {}) {
     current.add(it.id);
     const old = prev.items[it.id];
     if (!old) {
-      if (it.kind === 'instructions' && !knows('instructions')) approved[it.id] = entry(it, day);
+      if ((it.kind === 'instructions' && !knows('instructions')) || (NEW_CLIENTS.includes(it.client) && !knows(it.client))) approved[it.id] = entry(it, day);
       else {
         const seen = prev.pending?.[it.id]?.since ?? day;
         pending[it.id] = entry(it, seen);

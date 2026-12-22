@@ -149,14 +149,14 @@ const SYSTEM_DIR = /^(\/usr|\/bin|\/sbin|\/opt\/homebrew|\/nix|[A-Za-z]:\\Window
  * Script files a shell command names: [{ path, hash, text }]. Other files, such
  * as logs, and programs in system folders are left out.
  */
-export function commandScripts(command, { home, project, pluginRoot }) {
-  const vars = { HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: pluginRoot };
+export function commandScripts(command, { home, project, pluginRoot, cwd = project }) {
+  const vars = { HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: pluginRoot, GEMINI_PROJECT_DIR: project, PLUGIN_ROOT: pluginRoot, COPILOT_PLUGIN_ROOT: pluginRoot };
   const words = (s) => (s.match(/(?:[^\s"';&|()<>]|"[^"]*"|'[^']*')+/g) ?? []).map((w) => w.replace(/["']/g, ''));
   const all = words(command).flatMap((w) => (/\s/.test(w) ? [w, ...words(w)] : [w]));
   const out = new Map();
   for (const w of all) {
     const p = w.replace(/^~(?=[\\/])/, () => home ?? '~').replace(/\$\{?(\w+)\}?|%(\w+)%/g, (m, a, b) => vars[a ?? b] ?? m);
-    const file = path.isAbsolute(p) ? p : project && /[\\/.]/.test(p) ? path.join(project, p) : null;
+    const file = path.isAbsolute(p) ? p : cwd && /[\\/.]/.test(p) ? path.join(cwd, p) : null;
     if (!file || out.has(file) || SYSTEM_DIR.test(file)) continue;
     try {
       const st = fs.statSync(file);

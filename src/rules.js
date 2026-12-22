@@ -10,11 +10,12 @@ export const RULES = {
   SL001: { severity: 'critical', owasp: 'ASI03', title: 'Agent permission checks are switched off' },
   SL002: { severity: 'medium', owasp: 'ASI09', title: 'Warning for dangerous mode is suppressed' },
   SL003: { severity: 'high', owasp: 'ASI02', title: 'Allow rule lets the agent run any shell command' },
-  SL004: { severity: 'medium', owasp: 'ASI04', title: 'Every MCP server a repo declares is trusted automatically' },
+  SL004: { severity: 'medium', owasp: 'ASI04', title: 'Settings from any repository are trusted automatically' },
   SL005: { severity: 'high', owasp: 'ASI05', title: 'Agent runs without a sandbox' },
   SL006: { severity: 'medium', owasp: 'ASI02', title: 'Allow rule lets the agent run any code without asking' },
   SL007: { severity: 'high', owasp: 'ASI03', title: 'Agent traffic is redirected in an unsafe way' },
   SL008: { severity: 'low', owasp: 'ASI03', title: 'Agent traffic goes through another address' },
+  SL009: { severity: 'medium', owasp: 'ASI02', title: 'MCP server can use its tools without asking' },
   SL010: { severity: 'medium', owasp: 'ASI04', title: 'MCP server package is not pinned to a version' },
   SL011: { severity: 'high', owasp: 'ASI04', title: 'Remote MCP server uses plain HTTP' },
   SL012: { severity: 'high', owasp: 'ASI03', title: 'Secret written directly into agent config' },
@@ -41,14 +42,15 @@ export const RULES = {
 };
 
 const FIXES = {
-  SL001: 'Turn approvals back on (Claude Code: remove defaultMode "bypassPermissions"; Codex: use approval_policy "on-request" with sandbox "workspace-write"). Use bypass only inside a disposable container.',
+  SL001: 'Turn approvals back on (Claude Code: remove defaultMode "bypassPermissions"; Codex: use approval_policy "on-request" with sandbox "workspace-write"; Copilot: set defaultPermissionMode to "manual"). Use bypass only inside a disposable container.',
   SL002: 'Remove skipDangerousModePermissionPrompt so the warning shows each time.',
-  SL003: 'Replace the wildcard with specific commands, for example "Bash(npm test:*)".',
-  SL004: 'Set enableAllProjectMcpServers to false and approve project servers one by one.',
+  SL003: 'Replace the wildcard with specific commands, for example "npm test".',
+  SL004: 'Claude Code: set enableAllProjectMcpServers to false. Gemini CLI: set security.folderTrust.enabled to true. Then approve projects one by one.',
   SL005: 'Use sandbox_mode "workspace-write" or "read-only" unless you are inside a disposable VM or container.',
-  SL006: 'Allow the exact commands you need instead, for example "Bash(python3 build.py)". These programs can run or fetch anything.',
+  SL006: 'Allow the exact commands you need instead, for example "python3 build.py". These programs can run or fetch anything.',
   SL007: 'Remove the setting unless you added it. Whoever runs that address can read your prompts, code and API key.',
   SL008: 'Check that this is a gateway you or your company set up. It can read your prompts, code and API key.',
+  SL009: 'Remove "trust": true from this server, so you see each tool call before it runs.',
   SL010: 'Pin an exact version, for example "pkg@1.4.2". Without one, each start may fetch new code.',
   SL011: 'Use an https:// URL for remote MCP servers.',
   SL012: 'Move the value into an environment variable or secret manager and reference it as ${VAR}. Rotate the exposed secret.',
@@ -107,8 +109,8 @@ export function checkSettings(s) {
     for (const rule of Array.isArray(perms.allow) ? perms.allow : []) {
       if (isBroadShellRule(rule)) out.push(finding('SL003', s, `Allow rule "${rule}".`));
     }
-    const anyCode = (Array.isArray(perms.allow) ? perms.allow : []).filter((r) => typeof r === 'string' && ANY_CODE_RULE.test(r.trim()));
-    if (anyCode.length) out.push(finding('SL006', s, `Allow ${anyCode.length === 1 ? 'rule' : 'rules'} ${anyCode.slice(0, 6).map((r) => `"${r}"`).join(', ')}${anyCode.length > 6 ? ` and ${anyCode.length - 6} more` : ''}.`));
+    const anyCode = (Array.isArray(perms.allow) ? perms.allow : []).filter((r) => typeof r === 'string' && isAnyCodeRule(r));
+    if (anyCode.length) out.push(anyCodeFinding(s, anyCode));
     for (const [k, v] of Object.entries(d.env && typeof d.env === 'object' ? d.env : {})) {
       if (typeof v !== 'string' || isReference(v)) continue;
       if (/^ANTHROPIC_(\w+_)?BASE_URL$/.test(k)) out.push(...checkEndpoint(s, `env.${k}`, v));
@@ -132,11 +134,30 @@ export function checkSettings(s) {
     }
     for (const [name, p] of Object.entries(d.profiles ?? {})) check(`Profile "${name}": `, p.approval_policy, p.sandbox_mode);
   }
+  if (s.client === 'gemini') {
+    for (const a of (d.allow ?? []).filter((x) => x.any)) out.push(finding('SL003', s, `Allow rule "${a.rule}".`));
+    const anyCode = (d.allow ?? []).filter((x) => x.prefix && ANY_CODE.test(x.prefix)).map((x) => x.rule);
+    if (anyCode.length) out.push(anyCodeFinding(s, anyCode));
+    if (d.trustOff) out.push(finding('SL004', s, 'security.folderTrust.enabled is false: settings, hooks and MCP servers from any folder load without asking.'));
+    for (const [name, url] of Object.entries(d.endpoints ?? {})) out.push(...checkEndpoint(s, name, url));
+  }
+  if (s.client === 'copilot') {
+    if (d.mode === 'allow-all') out.push(finding('SL001', s, 'defaultPermissionMode is "allow-all": every tool call runs without asking.'));
+    const anyCode = (d.commands ?? []).filter((c) => c.endsWith(':*') && ANY_CODE.test(c.slice(0, -2)));
+    if (anyCode.length) out.push(anyCodeFinding(s, anyCode));
+    for (const [name, url] of Object.entries(d.endpoints ?? {})) {
+      out.push(...checkEndpoint(s, name, url).filter((f) => f.rule === 'SL007')); // other providers are normal here
+    }
+    for (const name of d.keys ?? []) out.push(finding('SL012', s, `Provider "${name}" holds its key as plain text. Use apiKeyCommand instead.`));
+  }
   return out;
 }
 
+const anyCodeFinding = (s, rules) => finding('SL006', s, `Allow ${rules.length === 1 ? 'rule' : 'rules'} ${rules.slice(0, 6).map((r) => `"${r}"`).join(', ')}${rules.length > 6 ? ` and ${rules.length - 6} more` : ''}.`);
+
 // Programs that run or fetch whatever they are given, allowed with any arguments.
-const ANY_CODE_RULE = /^Bash\(\s*(sudo|su|env|xargs|eval|exec|(ba|z|da|fi)?sh|python[\d.]*|node|deno|bun|bunx|npx|uvx|pipx|perl|ruby|php|osascript|pwsh|powershell|curl|wget|nc|ncat|ssh|docker)\s*(:\*|\*)\s*\)$/;
+const ANY_CODE = /^(sudo|su|env|xargs|eval|exec|(ba|z|da|fi)?sh|python[\d.]*|node|deno|bun|bunx|npx|uvx|pipx|perl|ruby|php|osascript|pwsh|powershell|curl|wget|nc|ncat|ssh|docker)$/;
+const isAnyCodeRule = (rule) => ANY_CODE.test(rule.trim().match(/^Bash\(\s*([^\s:*]+)\s*(:\*|\*)\s*\)$/)?.[1] ?? '');
 
 /** Where the agent sends its prompts. Only the host is reported: URLs can hold keys. */
 function checkEndpoint(s, name, value) {
@@ -146,7 +167,7 @@ function checkEndpoint(s, name, value) {
   } catch {
     return [];
   }
-  if (isLocalHost(u.hostname) || /(^|\.)(anthropic|openai)\.com$/.test(u.hostname) && u.protocol === 'https:') return [];
+  if (isLocalHost(u.hostname) || /(^|\.)(anthropic|openai|githubcopilot)\.com$|(^|[.-])(generativelanguage|aiplatform)\.googleapis\.com$/.test(u.hostname) && u.protocol === 'https:') return [];
   if (u.protocol === 'http:') return [finding('SL007', s, `${name} sends agent traffic to ${u.hostname} without encryption.`)];
   if (s.scope === 'project') return [finding('SL007', s, `A repository file sets ${name}, which sends agent traffic to ${u.hostname}.`)];
   return [finding('SL008', s, `${name} sends agent traffic to ${u.hostname}.`)];
@@ -178,6 +199,9 @@ const SECRET_VALUE = [
 ];
 
 function isReference(v) {
+  // What is left after "Bearer ${TOKEN}" or "${TOKEN:-}" is filled in must be short.
+  const rest = v.replace(/\$\{[A-Za-z_]\w*(:-([^}]*))?\}|\$[A-Za-z_]\w*/g, (m, a, b) => b ?? '').replace(/^(Bearer|Basic|token)\s*/i, '');
+  if (rest !== v && rest.length < 8) return true;
   return /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(v) || /^\$\{(env|input):[^}]+\}$/.test(v) || v === '';
 }
 
@@ -193,6 +217,7 @@ export function checkItem(item) {
   const out = [];
   const d = item.details;
   if (item.kind === 'mcp-server') {
+    if (d.trusted) out.push(finding('SL009', item, '"trust" is true.'));
     if (item.scope === 'project') {
       out.push(finding('SL015', item, `Declared in ${item.source}.`));
     }
@@ -249,7 +274,7 @@ export function checkItem(item) {
     if (PIPE_TO_SHELL.test(c)) out.push(finding('SL021', item, `${d.event} hook pipes a download into an interpreter.`));
     else if (c) out.push(finding('SL020', item, `${d.event} hook${d.matcher ? ` (matcher ${d.matcher})` : ''} runs: ${truncate(redact(c), 120)}`));
     if (looksLikeSecretValue(c)) out.push(finding('SL012', item, 'Hook command contains a secret-looking value.'));
-    out.push(...textFindings(item, (d.scripts ?? []).map((f) => ({ ...f, type: 'script' })), 'SL022'));
+    out.push(...textFindings(item, [...(d.prompt ? [{ path: null, text: d.prompt, type: 'main' }] : []), ...(d.scripts ?? []).map((f) => ({ ...f, type: 'script' }))], 'SL022'));
   }
 
   if (['skill', 'command', 'subagent', 'instructions'].includes(item.kind)) {

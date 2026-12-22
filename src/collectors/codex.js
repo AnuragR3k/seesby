@@ -1,19 +1,9 @@
 import path from 'node:path';
-import { readText, readJson, isDir } from '../util.js';
-import { parseToml } from '../toml.js';
+import { readJson, isDir } from '../util.js';
+import { readToml } from '../toml.js';
 import { mcpServerItems, skillItems, instructionItems, hookItems, makeItem } from '../inventory.js';
 
 const CLIENT = 'codex';
-
-function readToml(file) {
-  const text = readText(file);
-  if (text == null) return null;
-  try {
-    return parseToml(text);
-  } catch {
-    return { __parseError: true };
-  }
-}
 
 /** Project folders Codex knows about, from [projects."<path>"] tables. */
 export function codexProjects(home, codexHome) {

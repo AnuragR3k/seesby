@@ -1,6 +1,7 @@
 // Minimal TOML reader: enough for agent config files (tables, dotted/quoted
 // keys, strings, numbers, booleans, arrays, inline tables). Not a full TOML
 // implementation; unknown syntax is skipped rather than thrown.
+import { readText } from './util.js';
 
 export function parseToml(text) {
   const root = {};
@@ -209,4 +210,15 @@ function unescape(s) {
     if (e[0] === 'u' || e[0] === 'U') return String.fromCodePoint(parseInt(e.slice(1), 16));
     return { n: '\n', t: '\t', r: '\r', '"': '"', '\\': '\\', b: '\b', f: '\f' }[e] ?? e;
   });
+}
+
+/** null when the file is missing, { __parseError: true } when it is broken. */
+export function readToml(file) {
+  const text = readText(file);
+  if (text == null) return null;
+  try {
+    return parseToml(text);
+  } catch {
+    return { __parseError: true };
+  }
 }

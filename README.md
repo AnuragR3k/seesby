@@ -102,12 +102,19 @@ off by default because it has to start or contact your servers.
 |---|---|---|---|---|---|---|
 | Claude Code | yes | yes | yes | yes | `CLAUDE.md`, rules | yes |
 | Codex | yes | yes | yes | user level | `AGENTS.md` | yes |
+| Gemini CLI | yes | yes | extensions | yes | `GEMINI.md` or your own file names | yes |
+| GitHub Copilot CLI | yes | yes | plugins, extensions | yes | `.github/copilot-instructions.md`, `.github/instructions/` | yes |
 | Cursor | yes | no | no | no | project rules | no |
 | Claude Desktop, VS Code, Windsurf | yes | no | no | no | no | no |
+
+Copilot also reads `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and
+`.claude/`. Those are listed once, under the agent they are named after. Skills in
+`.agents/skills`, which several agents read, are listed as "Shared".
 
 It flags:
 
 - disabled permission checks, and allow rules that let an agent run any code
+- MCP servers set to skip approval, and repository settings trusted without asking
 - agent traffic sent to another address
 - unpinned packages, plain-HTTP servers, over-privileged containers
 - secrets in configs
@@ -134,6 +141,10 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
   also behave differently without their real secrets.
 - The sandbox limits files, processes and network, not memory or CPU. It is not
   a safe place to study malware.
+- Gemini CLI and Copilot CLI support follows their documentation and was tested on
+  public repositories, not yet next to the installed apps. It does not see Gemini
+  `policyPaths` or addresses set in a plain `.env`, or Copilot settings managed
+  by an organization and MCP servers declared inside an agent file.
 - It does not watch running agents or secret-file reads.
 - It does not see connectors managed in a cloud account.
 - Past 2,000 files or 20 MB in one skill, only file names and sizes are compared.

@@ -1,0 +1,58 @@
+import path from 'node:path';
+import { readJson, isDir, exists } from '../util.js';
+import { mcpServerItems, skillItems, skillItem, markdownItems, hookItems } from '../inventory.js';
+
+const list = (v) => (Array.isArray(v) ? v : [v]).filter((x) => typeof x === 'string');
+
+/** A path a manifest names, or null when it points outside the plugin. */
+export function inside(root, rel) {
+  const full = path.resolve(root, rel);
+  return full === root || full.startsWith(root + path.sep) ? full : null;
+}
+
+/** Fill in ${NAME} from vars in the strings of a server config; leave the rest. */
+export function expand(v, vars) {
+  if (typeof v === 'string') return v.replace(/\$\{([^}]*)\}/g, (m, k) => (Object.hasOwn(vars, k) ? vars[k] : m));
+  if (Array.isArray(v)) return v.map((x) => expand(x, vars));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, expand(x, vars)]));
+  return v;
+}
+
+/**
+ * Everything a plugin ships: skills, commands, subagents, hooks, MCP servers.
+ * layout: { hookFiles, mcpFiles, dirs: also follow folder names in the manifest,
+ * agentExt, vars, mapHooks, mapServer, cwd }
+ */
+export function addPluginContents(out, root, plugin, ctx, manifest, manifestFile, layout) {
+  const prefix = `${plugin}/`;
+  const dirs = (key, fallback) => (layout.dirs && manifest?.[key] ? list(manifest[key]) : fallback).map((d) => inside(root, d)).filter(Boolean);
+
+  const skills = dirs('skills', ['skills']);
+  for (const d of skills) out.items.push(...skillItems(d, ctx, prefix));
+  if (layout.dirs && !skills.some(isDir) && exists(path.join(root, 'SKILL.md'))) out.items.push(skillItem(root, plugin, ctx));
+  for (const d of dirs('commands', layout.dirs ? [] : ['commands'])) out.items.push(...markdownItems(d, 'command', ctx, prefix));
+  for (const d of dirs('agents', ['agents'])) out.items.push(...markdownItems(d, 'subagent', ctx, prefix, layout.agentExt));
+
+  const addHooks = (hooks, source) => out.items.push(...hookItems(layout.mapHooks ? layout.mapHooks(hooks) : hooks, { ...ctx, source, home: out.home, pluginRoot: root, cwd: layout.cwd ? root : undefined }, prefix));
+  const addServers = (servers, source) => {
+    if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return;
+    const named = Object.fromEntries(Object.entries(servers).map(([k, v]) => [prefix + k, layout.mapServer ? layout.mapServer(expand(v, layout.vars ?? {})) : expand(v, layout.vars ?? {})]));
+    out.items.push(...mcpServerItems(named, { ...ctx, source }));
+  };
+  const load = (file, add) => {
+    const cfg = file && readJson(file);
+    if (!cfg) return;
+    out.sources.push(file);
+    if (cfg.__parseError) out.unreadable.push({ ...ctx, source: file });
+    else add(cfg);
+  };
+  for (const f of layout.hookFiles) load(path.join(root, f), (c) => addHooks(c.hooks ?? c, path.join(root, f)));
+  for (const f of layout.mcpFiles) load(path.join(root, f), (c) => addServers(c.mcpServers ?? c, path.join(root, f)));
+
+  // The manifest may also hold these inline, or point at another file.
+  for (const [key, add] of [['hooks', addHooks], ['mcpServers', addServers]]) {
+    const v = manifest?.[key];
+    if (typeof v === 'string') load(inside(root, v), (c) => add(c[key] ?? c, path.join(root, v)));
+    else if (v && typeof v === 'object' && !Array.isArray(v)) add(v, manifestFile);
+  }
+}
