@@ -5,6 +5,7 @@ import { collectCodex, codexProjects } from './collectors/codex.js';
 import { collectMcpJson } from './collectors/mcp-json.js';
 import { collectGemini, geminiProjects } from './collectors/gemini.js';
 import { collectCopilot, copilotProjects, collectShared } from './collectors/copilot.js';
+import { findFolders } from './instructions.js';
 import { checkItem, checkSettings, finding, SEVERITIES } from './rules.js';
 import { loadState, saveState, diff } from './drift.js';
 import { checkServers, evaluate } from './live/index.js';
@@ -56,14 +57,15 @@ function collect(opts) {
   projectSet.delete(path.resolve(home)); // home is user scope, not a project
   const projects = [...projectSet].sort();
 
-  const ctx = { home, projects, platform, env, codexHome, geminiHome, copilotHome };
+  const { folders, cut } = findFolders(projects);
+  const ctx = { home, folders, projects, platform, env, codexHome, geminiHome, copilotHome };
   const parts = [collectClaudeCode(ctx), collectCodex(ctx), collectGemini(ctx), collectCopilot(ctx), collectMcpJson(ctx), collectShared(ctx)];
 
   const items = dedupe(parts.flatMap((p) => p.items));
-  return { home, env, projects, parts, items };
+  return { home, env, projects, cut, parts, items };
 }
 
-function report({ home, projects, parts, items }, opts, liveResults) {
+function report({ home, projects, cut, parts, items }, opts, liveResults) {
   const settings = parts.flatMap((p) => p.settings);
   const sources = [...new Set(parts.flatMap((p) => p.sources))].sort();
 
@@ -93,6 +95,7 @@ function report({ home, projects, parts, items }, opts, liveResults) {
     scannedAt: new Date().toISOString(),
     home,
     projects,
+    notFullySearched: cut,
     sources,
     items,
     findings,

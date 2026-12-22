@@ -2,8 +2,10 @@ import path from 'node:path';
 import { readJson, isDir } from '../util.js';
 import { readToml } from '../toml.js';
 import { mcpServerItems, skillItems, instructionItems, hookItems, makeItem } from '../inventory.js';
+import { nearbyItems } from '../instructions.js';
 
 const CLIENT = 'codex';
+const FILES = ['AGENTS.md', 'AGENTS.override.md'];
 
 /** Project folders Codex knows about, from [projects."<path>"] tables. */
 export function codexProjects(home, codexHome) {
@@ -11,7 +13,7 @@ export function codexProjects(home, codexHome) {
   return cfg && cfg.projects && typeof cfg.projects === 'object' ? Object.keys(cfg.projects) : [];
 }
 
-export function collectCodex({ home, projects, codexHome }) {
+export function collectCodex({ home, projects, codexHome, folders }) {
   const out = { items: [], settings: [], sources: [], unreadable: [] };
   const dir = codexHome ?? path.join(home, '.codex');
 
@@ -25,13 +27,19 @@ export function collectCodex({ home, projects, codexHome }) {
     out.items.push(...hookItems(hooks.hooks ?? hooks, { client: CLIENT, scope: 'user', source: hooksFile, home }));
   }
   out.items.push(...skillItems(path.join(dir, 'skills'), { client: CLIENT, scope: 'user' }));
-  out.items.push(...instructionItems(dir, ['AGENTS.md', 'AGENTS.override.md'], { client: CLIENT, scope: 'user' }));
+  out.items.push(...instructionItems(dir, FILES, { client: CLIENT, scope: 'user' }));
+
+  // Other file names the user told Codex to read.
+  const names = readToml(path.join(dir, 'config.toml'))?.project_doc_fallback_filenames;
+  const extra = (Array.isArray(names) ? names : []).filter((n) => typeof n === 'string' && n && !/[\\/]/.test(n) && !FILES.includes(n));
 
   for (const proj of projects) {
     if (!isDir(proj)) continue;
+    const ctx = { client: CLIENT, scope: 'project', project: proj };
     addConfig(out, path.join(proj, '.codex', 'config.toml'), 'project', proj);
     out.items.push(...skillItems(path.join(proj, '.codex', 'skills'), { client: CLIENT, scope: 'project', project: proj }));
-    out.items.push(...instructionItems(proj, ['AGENTS.md', 'AGENTS.override.md'], { client: CLIENT, scope: 'project', project: proj }));
+    out.items.push(...instructionItems(proj, FILES, ctx), ...instructionItems(proj, extra, { ...ctx, found: 'fallback' }));
+    out.items.push(...nearbyItems(proj, [...FILES, ...extra], CLIENT, folders, { onlyRepo: true }));
   }
   return out;
 }

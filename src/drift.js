@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { finding } from './rules.js';
-import { cleanName, isDir, shortName } from './util.js';
+import { cleanName, exists, isDir, shortName } from './util.js';
 
 const VERSION = 1;
 // What a saved state knows about. Older states lack some, and a file we did not
 // look at last time is not a change.
 const NEW_CLIENTS = ['gemini', 'copilot', 'shared'];
-const TRACKS = ['instructions', 'hook-scripts', 'big-skills', ...NEW_CLIENTS];
+const TRACKS = ['instructions', 'hook-scripts', 'big-skills', 'linked-files', ...NEW_CLIENTS];
 
 export function loadState(file) {
   try {
@@ -57,7 +57,7 @@ export function diff(prev, items, { projects = [], now = new Date() } = {}) {
     current.add(it.id);
     const old = prev.items[it.id];
     if (!old) {
-      if ((it.kind === 'instructions' && !knows('instructions')) || (NEW_CLIENTS.includes(it.client) && !knows(it.client))) approved[it.id] = entry(it, day);
+      if ((it.kind === 'instructions' && !knows('instructions')) || (it.details?.found && !knows('linked-files')) || (NEW_CLIENTS.includes(it.client) && !knows(it.client))) approved[it.id] = entry(it, day);
       else {
         const seen = prev.pending?.[it.id]?.since ?? day;
         pending[it.id] = entry(it, seen);
@@ -74,7 +74,7 @@ export function diff(prev, items, { projects = [], now = new Date() } = {}) {
   }
   const looked = new Set(projects);
   const removed = Object.entries(prev.items)
-    .filter(([id, v]) => !current.has(id) && (!v.project || looked.has(path.resolve(v.project)) || !isDir(v.project)))
+    .filter(([id, v]) => !current.has(id) && (!v.project || looked.has(path.resolve(v.project)) || !isDir(v.project) || (v.kind === 'instructions' && !exists(v.source))))
     .map(([id, v]) => ({ id, ...v }));
   for (const it of removed) pending[it.id] = null;
 

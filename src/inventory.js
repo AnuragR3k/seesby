@@ -76,13 +76,16 @@ export function skillItem(dir, name, ctx) {
   });
 }
 
-/** Files with standing orders for the agent, such as CLAUDE.md or AGENTS.md. */
-export function instructionItems(base, names, ctx, prefix = '') {
+/**
+ * Files with standing orders for the agent, such as CLAUDE.md or AGENTS.md.
+ * found: 'above', 'below', 'link' or 'fallback', for files that are not simply in the project folder.
+ */
+export function instructionItems(base, names, { found, linkedFrom, ...ctx }, prefix = '') {
   return names.flatMap((name) => {
     const source = path.join(base, name);
     const text = readText(source);
     if (text == null) return [];
-    return [makeItem({ ...ctx, kind: 'instructions', name: prefix + name, source, hashInput: sha256(text), details: { text: text.slice(0, 200_000) } })];
+    return [makeItem({ ...ctx, kind: 'instructions', name: prefix + name, source, hashInput: sha256(text), details: { text: text.slice(0, 200_000), ...(found ? { found } : {}), ...(linkedFrom ? { linkedFrom } : {}) } })];
   });
 }
 

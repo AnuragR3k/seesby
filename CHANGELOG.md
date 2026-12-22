@@ -7,7 +7,8 @@ First version.
 - Lists MCP servers for Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI,
   GitHub Copilot CLI, VS Code and Windsurf, plus skills, plugins and hooks for
   Claude Code, Codex, Gemini CLI and Copilot CLI.
-- Lists instruction files such as `CLAUDE.md`, `AGENTS.md` and `GEMINI.md`.
+- Lists instruction files such as `CLAUDE.md`, `AGENTS.md` and `GEMINI.md`, also in
+  folders above and below a project, and the files they pull in with `@path` links.
 - Flags risky settings, unpinned packages, secrets in configs and risky skill text.
 - Flags hidden characters, and checks the scripts that skills and hooks run.
 - Flags allow rules that run any code, and agent traffic sent to another address.

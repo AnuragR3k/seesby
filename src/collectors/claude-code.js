@@ -1,9 +1,12 @@
 import path from 'node:path';
 import { readJson, exists, isDir, listDir } from '../util.js';
 import { mcpServerItems, skillItems, markdownItems, instructionItems, hookItems, makeItem } from '../inventory.js';
+import { nearbyItems, linkedItems } from '../instructions.js';
 import { addPluginContents } from './plugin.js';
 
 const CLIENT = 'claude-code';
+const HOPS = 4; // how deep Claude Code follows @path links
+const FILES = ['CLAUDE.md', 'CLAUDE.local.md'];
 
 /** Project folders Claude Code knows about, from ~/.claude.json. */
 export function claudeProjects(home) {
@@ -11,7 +14,7 @@ export function claudeProjects(home) {
   return cfg && cfg.projects && typeof cfg.projects === 'object' ? Object.keys(cfg.projects) : [];
 }
 
-export function collectClaudeCode({ home, projects, platform }) {
+export function collectClaudeCode({ home, projects, platform, folders }) {
   const out = { home, items: [], settings: [], sources: [], unreadable: [] };
   const seen = (f) => { if (exists(f)) out.sources.push(f); return f; };
 
@@ -64,8 +67,10 @@ export function collectClaudeCode({ home, projects, platform }) {
     addSettings(out, path.join(proj, '.claude', 'settings.json'), 'project', proj);
     addSettings(out, path.join(proj, '.claude', 'settings.local.json'), 'local', proj);
     addDirs(out, path.join(proj, '.claude'), 'project', proj);
-    out.items.push(...instructionItems(proj, ['CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md'], { client: CLIENT, scope: 'project', project: proj }));
+    out.items.push(...instructionItems(proj, [...FILES, '.claude/CLAUDE.md'], { client: CLIENT, scope: 'project', project: proj }));
+    out.items.push(...nearbyItems(proj, FILES, CLIENT, folders));
   }
+  out.items.push(...linkedItems(out.items.filter((i) => i.kind === 'instructions'), { home, hops: HOPS }));
   return out;
 }
 

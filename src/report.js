@@ -20,6 +20,7 @@ export function publicItem(it) {
   } else if (it.kind === 'plugin') {
     Object.assign(out, { version: d.version ?? null, enabled: d.enabled ?? true });
   }
+  if (d.linkedFrom) out.linkedFrom = d.linkedFrom;
   return out;
 }
 
@@ -183,6 +184,7 @@ export function toText(result, { color = false, minSeverity = 'low', verbose = f
   const files = result.sources.length;
   const dirs = result.projects.length;
   say(`Scanned ${files} config ${files === 1 ? 'file' : 'files'} and ${dirs} project ${dirs === 1 ? 'folder' : 'folders'}. ${footer(result.live)}`, '');
+  for (const p of result.notFullySearched ?? []) say(`${tilde(p, result.home)} is very large: some of its subfolders were not searched for instruction files.`, '');
   if (doFirst && lines.length > 30) say(doFirst, ''); // the top has scrolled away
   return lines.join('\n');
 }

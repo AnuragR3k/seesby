@@ -119,6 +119,10 @@ Copilot also reads `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and
 `.claude/`. Those are listed once, under the agent they are named after. Skills in
 `.agents/skills`, which several agents read, are listed as "Shared".
 
+Instruction files are also found in subfolders and in the folders above a
+project, wherever the agent would read them. Files pulled in with `@path` links
+are followed as deep as Claude Code and Gemini CLI follow them.
+
 It flags:
 
 - disabled permission checks, and allow rules that let an agent run any code
@@ -157,8 +161,11 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 - It does not watch running agents or secret-file reads.
 - It does not see connectors managed in a cloud account.
 - Past 2,000 files or 20 MB in one skill, only file names and sizes are compared.
-- It reads the script a hook names, not other files that script loads. Files that
-  `CLAUDE.md` imports, and instruction files in subfolders, are not read.
+- It reads the script a hook names, not other files that script loads.
+- Instruction files inside `node_modules` are skipped. So are subfolders past the
+  first 20,000 in one project (the report says so) and linked files over 1 MB.
+- A linked file is listed even if you told Claude Code not to load it, and so are
+  files matched by `claudeMdExcludes`.
 - Anything that can write to your home folder, agents included, can run `approve`
   or edit the baseline.
 - Text rules are pattern matches: they miss things and raise false alarms.

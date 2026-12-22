@@ -2,9 +2,11 @@ import path from 'node:path';
 import { readJson, readText, isDir, listDir } from '../util.js';
 import { readToml } from '../toml.js';
 import { mcpServerItems, skillItems, markdownItems, instructionItems, hookItems, makeItem } from '../inventory.js';
+import { nearbyItems, linkedItems, repoOf } from '../instructions.js';
 import { addPluginContents, inside, expand } from './plugin.js';
 
 const CLIENT = 'gemini';
+const HOPS = 5; // how deep Gemini CLI follows @path links
 const TOML = /\.toml$/;
 const object = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const strings = (v) => (Array.isArray(v) ? v : [v]).filter((x) => typeof x === 'string');
@@ -18,7 +20,7 @@ export function geminiProjects(home) {
 }
 
 /** home is where Gemini keeps .gemini: the home folder, or GEMINI_CLI_HOME. */
-export function collectGemini({ home: userHome, geminiHome, projects, platform }) {
+export function collectGemini({ home: userHome, geminiHome, projects, platform, folders }) {
   const out = { home: userHome, items: [], settings: [], sources: [], unreadable: [] };
   const home = geminiHome ?? userHome;
   const dir = path.join(home, '.gemini');
@@ -45,7 +47,9 @@ export function collectGemini({ home: userHome, geminiHome, projects, platform }
     addEnv(out, path.join(base, '.env'), 'project', proj);
     addDirs(out, base, 'project', proj);
     out.items.push(...instructionItems(proj, contextNames(own), { client: CLIENT, scope: 'project', project: proj }));
+    out.items.push(...nearbyItems(proj, contextNames(own), CLIENT, folders, { onlyRepo: true }));
   }
+  out.items.push(...linkedItems(out.items.filter((i) => i.kind === 'instructions'), { home: userHome, hops: HOPS, within: (i) => repoOf(i.source) }));
   return out;
 }
 
