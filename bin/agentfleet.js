@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+import { scan } from '../src/scan.js';
+import { toJson, toText } from '../src/report.js';
+import { SEVERITIES, RULES } from '../src/rules.js';
+
+const HELP = `agentfleet — see every tool your AI coding agents can load
+
+Usage:
+  agentfleet scan [options]
+  agentfleet rules
+
+Scans Claude Code, Claude Desktop, Codex, Cursor, VS Code and Windsurf configs
+on this machine. Read-only: it never starts MCP servers and sends nothing anywhere.
+
+Options:
+  --json               Print machine-readable JSON (no secret values)
+  -v, --verbose        List every item found
+  --all                Show info-level findings too
+  --min <severity>     Lowest severity to show: critical|high|medium|low|info (default: low)
+  --project <dir>      Also scan this project folder (repeatable)
+  --only-cwd           Scan only the current folder, not every project the agents remember
+  --no-save            Do not update the drift baseline
+  --fail-on <severity> Exit 2 if any finding is at or above this severity (for CI)
+  --no-color           Plain output
+  -h, --help           Show this help
+`;
+
+function parseArgs(argv) {
+  const o = { cmd: null, projects: [], min: 'low' };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '-h' || a === '--help') o.help = true;
+    else if (a === '--json') o.json = true;
+    else if (a === '-v' || a === '--verbose') o.verbose = true;
+    else if (a === '--all') o.min = 'info';
+    else if (a === '--min') o.min = argv[++i];
+    else if (a === '--project') o.projects.push(argv[++i]);
+    else if (a === '--only-cwd') o.onlyCwd = true;
+    else if (a === '--no-save') o.noSave = true;
+    else if (a === '--fail-on') o.failOn = argv[++i];
+    else if (a === '--no-color') o.noColor = true;
+    else if (!a.startsWith('-') && !o.cmd) o.cmd = a;
+    else throw new Error(`Unknown option: ${a}`);
+  }
+  for (const k of ['min', 'failOn']) {
+    if (o[k] && !SEVERITIES.includes(o[k])) throw new Error(`--${k === 'min' ? 'min' : 'fail-on'} must be one of ${SEVERITIES.join(', ')}`);
+  }
+  return o;
+}
+
+function main() {
+  let o;
+  try {
+    o = parseArgs(process.argv.slice(2));
+  } catch (e) {
+    process.stderr.write(e.message + '\n\n' + HELP);
+    return 1;
+  }
+  if (o.help || !o.cmd) {
+    process.stdout.write(HELP);
+    return o.cmd || o.help ? 0 : 1;
+  }
+  if (o.cmd === 'rules') {
+    for (const [id, r] of Object.entries(RULES)) process.stdout.write(`${id}  ${r.severity.padEnd(8)} ${r.owasp}  ${r.title}\n`);
+    return 0;
+  }
+  if (o.cmd !== 'scan') {
+    process.stderr.write(`Unknown command: ${o.cmd}\n\n${HELP}`);
+    return 1;
+  }
+
+  const result = scan({ projects: o.projects, allProjects: !o.onlyCwd, saveState: !o.noSave });
+  if (o.json) process.stdout.write(toJson(result) + '\n');
+  else {
+    const color = !o.noColor && process.stdout.isTTY && !process.env.NO_COLOR;
+    process.stdout.write(toText(result, { color, minSeverity: o.min, verbose: o.verbose }) + '\n');
+  }
+  if (o.failOn) {
+    const limit = SEVERITIES.indexOf(o.failOn);
+    if (result.findings.some((f) => SEVERITIES.indexOf(f.severity) <= limit && f.rule !== 'AF032')) return 2;
+  }
+  return 0;
+}
+
+process.exitCode = main();

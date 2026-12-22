@@ -1,0 +1,73 @@
+import os from 'node:os';
+import path from 'node:path';
+import { collectClaudeCode, claudeProjects } from './collectors/claude-code.js';
+import { collectCodex, codexProjects } from './collectors/codex.js';
+import { collectMcpJson } from './collectors/mcp-json.js';
+import { checkItem, checkSettings, finding, SEVERITIES } from './rules.js';
+import { loadState, saveState, diff } from './drift.js';
+
+export function defaultStatePath(home) {
+  return path.join(home, '.agentfleet', 'state.json');
+}
+
+/**
+ * Run a full local scan.
+ * opts: { home, cwd, projects: extra dirs, platform, env, statePath, saveState: bool, allProjects: bool }
+ */
+export function scan(opts = {}) {
+  const home = opts.home ?? os.homedir();
+  const cwd = opts.cwd ?? process.cwd();
+  const platform = opts.platform ?? process.platform;
+  const env = opts.env ?? process.env;
+  const codexHome = env.CODEX_HOME && !opts.home ? env.CODEX_HOME : undefined;
+
+  // Projects: the current folder, any given, and (by default) every folder the
+  // agents themselves remember.
+  const projectSet = new Set([path.resolve(cwd), ...(opts.projects ?? []).map((p) => path.resolve(p))]);
+  if (opts.allProjects !== false) {
+    for (const p of claudeProjects(home)) projectSet.add(path.resolve(p));
+    for (const p of codexProjects(home, codexHome)) projectSet.add(path.resolve(p));
+  }
+  projectSet.delete(path.resolve(home)); // home is user scope, not a project
+  const projects = [...projectSet].sort();
+
+  const ctx = { home, projects, platform, env, codexHome };
+  const parts = [collectClaudeCode(ctx), collectCodex(ctx), collectMcpJson(ctx)];
+
+  const items = dedupe(parts.flatMap((p) => p.items));
+  const settings = parts.flatMap((p) => p.settings);
+  const sources = [...new Set(parts.flatMap((p) => p.sources))].sort();
+
+  const findings = [
+    ...settings.flatMap(checkSettings),
+    ...items.flatMap(checkItem),
+    ...parts.flatMap((p) => p.unreadable).map((u) => finding('AF050', u, 'The file has a syntax error, so its contents were not checked.')),
+  ];
+
+  const statePath = opts.statePath ?? defaultStatePath(home);
+  const prev = loadState(statePath);
+  const drift = diff(prev, items);
+  findings.push(...drift.findings);
+  if (opts.saveState !== false) saveState(statePath, items);
+
+  findings.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.rule.localeCompare(b.rule));
+
+  const counts = Object.fromEntries(SEVERITIES.map((s) => [s, findings.filter((f) => f.severity === s).length]));
+  return {
+    tool: 'agentfleet',
+    scannedAt: new Date().toISOString(),
+    home,
+    projects,
+    sources,
+    items,
+    findings,
+    counts,
+    drift: { baseline: drift.baseline, saved: opts.saveState !== false, previousScan: drift.previousScan ?? null, added: drift.added.length, changed: drift.changed.length, removed: drift.removed.length },
+  };
+}
+
+function dedupe(items) {
+  const map = new Map();
+  for (const it of items) if (!map.has(it.id)) map.set(it.id, it);
+  return [...map.values()];
+}
