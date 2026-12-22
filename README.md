@@ -4,11 +4,12 @@ See everything your AI coding agents can load: MCP servers, skills, plugins and
 hooks. Strayload flags risky settings and tells you what changed since last time.
 
 ```bash
-npx strayload scan
+npx github:AnuragR3k/strayload scan
 ```
 
 No account, no dependencies. A normal scan only reads files and sends nothing.
 Needs Node 18 or later. Version 0.1 is early: expect rough edges.
+It is not on npm yet, so this runs it from GitHub.
 
 ```text
 strayload scan
@@ -58,7 +59,7 @@ A server can change what its tools say without any file changing on your
 machine. The live check catches that:
 
 ```bash
-npx strayload scan --live
+npx github:AnuragR3k/strayload scan --live
 ```
 
 It asks each server for its tool list, compares it with last time, and flags
