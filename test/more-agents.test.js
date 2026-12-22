@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { scan, defaultStatePath } from '../src/scan.js';
+import { inside } from '../src/collectors/plugin.js';
 import { checkServers } from '../src/live/index.js';
 import { toJson, toText } from '../src/report.js';
 
@@ -206,7 +207,7 @@ test('copilot: plugins in every documented layout', (t) => {
     'user skill:two@_direct/k', 'user subagent:one@market/r',
   ]);
   assert.deepEqual(rules(r, 'hook:one@market/sessionEnd#0.0'), ['SL021']);
-  assert.equal(r.items.find((i) => i.kind === 'mcp-server').details.args[0], path.join(home, dir, 'market/one/m.js'));
+  assert.equal(path.normalize(r.items.find((i) => i.kind === 'mcp-server').details.args[0]), path.join(home, dir, 'market/one/m.js'));
 });
 
 test('copilot: a changed extension is reported, and its key file never printed', (t) => {
@@ -229,6 +230,11 @@ test('copilot: disabled servers are not started', (t) => {
 });
 
 // ---------- both ----------
+
+test('paths that leave a folder are refused, on Windows too', () => {
+  assert.equal(inside('/x', 'NOTES.md', path.win32), path.win32.resolve('/x', 'NOTES.md'));
+  for (const p of [path.win32, path.posix]) for (const rel of ['../a', 'a/../../b', p.resolve('/other/a')]) assert.equal(inside('/x', rel, p), null, rel);
+});
 
 test('skills in .agents are listed once, as shared', (t) => {
   const { home, proj, write, run } = fixture(t);

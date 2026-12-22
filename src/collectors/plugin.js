@@ -5,9 +5,9 @@ import { mcpServerItems, skillItems, skillItem, markdownItems, hookItems } from 
 const list = (v) => (Array.isArray(v) ? v : [v]).filter((x) => typeof x === 'string');
 
 /** A path a manifest names, or null when it points outside the plugin. */
-export function inside(root, rel) {
-  const full = path.resolve(root, rel);
-  return full === root || full.startsWith(root + path.sep) ? full : null;
+export function inside(root, rel, p = path) {
+  const [base, full] = [p.resolve(root), p.resolve(root, rel)]; // on Windows this adds the drive
+  return full === base || full.startsWith(base + p.sep) ? full : null;
 }
 
 /** Fill in ${NAME} from vars in the strings of a server config; leave the rest. */
