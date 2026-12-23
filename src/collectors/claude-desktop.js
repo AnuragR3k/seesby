@@ -1,7 +1,7 @@
 // Claude Desktop: servers, desktop extensions, and the plugins and skills it keeps
 // for Cowork and its Code tab. Folder names are those the app itself uses.
 import path from 'node:path';
-import { readJson, readTree, isDir, listDir, exists } from '../util.js';
+import { readJson, readTree, isDir, listDir, exists, coversHome } from '../util.js';
 import { makeItem, mcpServerItems, skillItem, keepAll } from '../inventory.js';
 import { addPluginContents, expand, inside } from './plugin.js';
 
@@ -31,7 +31,9 @@ export function collectClaudeDesktop({ home, platform, env }) {
   // The "-3p" folder is used when a company runs the app with its own model provider.
   for (const dir of [base, local ?? `${base}-3p`]) {
     const file = path.join(dir, 'claude_desktop_config.json');
-    out.items.push(...mcpServerItems(load(out, file, user)?.mcpServers, { ...user, source: file }));
+    const cfg = load(out, file, user);
+    out.items.push(...mcpServerItems(cfg?.mcpServers, { ...user, source: file }));
+    if (cfg) addPreferences(out, file, object(cfg.preferences), user);
     const own = out.items.length;
     addExtensions(out, dir, user, platform);
     addSynced(out, path.join(dir, 'rpm'), user);
@@ -66,6 +68,15 @@ function load(out, file, ctx) {
   return null;
 }
 
+function addPreferences(out, file, p, ctx) {
+  // Kept per account. Which account is left out: the id is private.
+  const bypass = p.bypassPermissionsModeEnabled === true || Object.values(object(p.bypassPermissionsOptInByAccount)).includes(true);
+  // The app drops "/" and the home folder itself, but not a folder in between.
+  const wide = (Array.isArray(p.localAgentModeTrustedFolders) ? p.localAgentModeTrustedFolders : [])
+    .filter((f) => typeof f === 'string' && f !== '/' && coversHome(f, out.home) && path.resolve(f) !== path.resolve(out.home));
+  out.settings.push({ ...ctx, source: file, data: { bypass, wide } });
+}
+
 /** Desktop extensions (.mcpb, formerly .dxt): one local server each. */
 function addExtensions(out, base, ctx, platform) {
   for (const dir of folders(path.join(base, 'Claude Extensions'))) {
@@ -74,8 +85,12 @@ function addExtensions(out, base, ctx, platform) {
     if (!manifest) continue;
     const id = path.basename(dir);
     const enabled = load(out, path.join(base, 'Claude Extensions Settings', `${id}.json`), ctx)?.isEnabled !== false;
-    const { hash, big } = readTree(dir);
-    out.items.push(makeItem({ ...ctx, kind: 'plugin', name: id, source: file, hashInput: hash, big, details: { version: manifest.version ?? null, installPath: dir, enabled } }));
+    const { hash, big, files } = readTree(dir, { modules: true });
+    const code = files.filter((f) => f.type === 'script');
+    out.items.push({
+      ...makeItem({ ...ctx, kind: 'plugin', name: id, source: file, hashInput: hash, big, details: { version: manifest.version ?? null, installPath: dir, enabled, code } }),
+      ...(files.some((f) => /(^|\/)node_modules\//.test(f.path)) || isDir(path.join(dir, 'node_modules')) ? { rehash: 'extension-modules' } : {}), // 0.6.0 left these out
+    });
 
     const { platform_overrides: overrides, ...config } = object(object(manifest.server).mcp_config);
     // Values the person typed in stay as ${user_config.name}: they may be secrets.

@@ -111,8 +111,9 @@ function textType(name, buf) {
 /**
  * Hash every file under a directory, following no symlinks out, and return the
  * text of its scripts and documents. Past the limits only names and sizes count.
+ * modules: also look in node_modules, for something that ships its own.
  */
-export function readTree(dir) {
+export function readTree(dir, { modules = false } = {}) {
   const h = crypto.createHash('sha256');
   let files = 0;
   let bytes = 0;
@@ -120,7 +121,7 @@ export function readTree(dir) {
   let big = false;
   const walk = (d, rel) => {
     for (const e of listDir(d).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (e.name === 'node_modules' || e.name === '.git') continue;
+      if ((e.name === 'node_modules' && !modules) || e.name === '.git') continue;
       const full = path.join(d, e.name);
       const r = rel ? rel + '/' + e.name : e.name;
       if (e.isDirectory()) walk(full, r);

@@ -157,7 +157,7 @@ off by default because it has to start or contact your servers.
 | GitHub Copilot CLI | yes | yes | plugins, extensions | yes | `.github/copilot-instructions.md`, `.github/instructions/` | yes |
 | Cursor | yes | yes | yes | yes | `.cursor/rules/`, `.cursorrules` | from its files |
 | VS Code | yes | yes | plugins, extensions | yes | `.github/instructions/`, your own folders | yes |
-| Claude Desktop | yes | yes | plugins, extensions | from plugins | no | no |
+| Claude Desktop | yes | yes | plugins, extensions | from plugins | no | from its config file |
 | Devin Desktop and CLI (formerly Windsurf) | yes | yes | yes | yes | `.devin/`, `.windsurf/`, `AGENT.md` | from its files |
 
 Copilot also reads `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and
@@ -179,7 +179,9 @@ what VS Code 1.151.1 loads from the same files.
 
 Claude Desktop covers desktop extensions, the plugins and skills it keeps for
 Cowork and its Code tab, and plugins your company installs. Connectors live in your
-Claude account, so they are not listed.
+Claude account, so they are not listed. A scan warns when the app allows bypass
+permissions mode, when a trusted folder holds your whole home folder, and when an
+extension or something it ships has a risky line.
 
 Windsurf is now called Devin Desktop. Both sets of folders are read, and the files
 Devin shares with other agents are listed under those agents. If you use Devin, the
@@ -232,8 +234,8 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 - It does not watch running agents or secret-file reads.
 - It does not see connectors managed in a cloud account.
 - Past 2,000 files or 20 MB in one skill, only file names and sizes are compared.
-- The code of a Claude Desktop extension is watched for changes, not checked for
-  risky lines.
+- In the code of a Claude Desktop extension, only a few patterns count as risky, such
+  as a download piped into a shell. Compiled programs are watched for changes only.
 - It reads the script a hook names, not other files that script loads.
 - Instruction files inside `node_modules` are skipped. So are subfolders past the
   first 20,000 in one project (the report says so) and linked files over 1 MB.

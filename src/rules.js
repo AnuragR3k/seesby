@@ -24,6 +24,7 @@ export const RULES = {
   SL015: { severity: 'low', owasp: 'ASI04', title: 'MCP server comes from a repository file' },
   SL016: { severity: 'medium', owasp: 'ASI05', title: 'Agent sandbox is opened wide' },
   SL017: { severity: 'medium', owasp: 'ASI01', title: 'Agent can open any website without asking' },
+  SL018: { severity: 'medium', owasp: 'ASI03', title: 'Agent is allowed to run without asking' },
   SL020: { severity: 'info', owasp: 'ASI05', title: 'Hook runs a command automatically' },
   SL021: { severity: 'high', owasp: 'ASI05', title: 'Hook downloads and runs code' },
   SL022: { severity: 'high', owasp: 'ASI05', title: 'Hook script runs or sends something risky' },
@@ -61,6 +62,7 @@ const FIXES = {
   SL015: 'Review project-scoped servers before approving them; anyone who can change the repo can change this file.',
   SL016: 'Allow only the addresses and folders the work needs. Commands in the sandbox run without asking.',
   SL017: 'List the sites the agent needs instead. Any page can hold instructions for it, and an address can carry your data out.',
+  SL018: 'Claude Desktop: turn off "Allow bypass permissions mode" in its settings unless you use that mode. While it is on, a session can be switched to run every tool without asking.',
   SL020: 'Check that you know what this hook does; it runs without asking.',
   SL021: 'Do not fetch and run remote code from hooks; vendor the script into the repo instead.',
   SL022: 'Read the script. If you did not write it, remove the hook.',
@@ -163,6 +165,10 @@ export function checkSettings(s) {
     if ((d.mcp ?? []).some((m) => /^\*+:\*+$/.test(m.trim()))) out.push(finding('SL009', s, 'The allowlist has "*:*": every tool of every server runs without asking.'));
     if (d.openNet) out.push(finding('SL016', s, `${d.openNet}: commands can send data to any public address.`));
     if (d.wide?.length) out.push(finding('SL016', s, `additionalReadwritePaths has ${d.wide.map((p) => `"${p}"`).join(', ')}: commands can change your whole home folder.`));
+  }
+  if (s.client === 'claude-desktop') {
+    if (d.bypass) out.push(finding('SL018', s, '"Allow bypass permissions mode" is on. It does nothing until a session uses that mode.'));
+    if (d.wide.length) out.push(finding('SL016', s, `localAgentModeTrustedFolders has ${d.wide.map((f) => `"${f}"`).join(', ')}, which holds your whole home folder.`));
   }
   if (s.client === 'windsurf') {
     if (['dangerous', 'bypass'].includes(d.mode)) out.push(finding('SL001', s, `permission_mode is "${d.mode}": every tool call runs without asking.`));
@@ -335,6 +341,11 @@ export function checkItem(item) {
     out.push(...textFindings(item, [...(d.prompt ? [{ path: null, text: d.prompt, type: 'main' }] : []), ...(d.scripts ?? []).map((f) => ({ ...f, type: 'script' }))], 'SL022'));
   }
 
+  if (d.code) {
+    // Code an extension runs. Odd characters are normal in it, so only risky lines count.
+    const { danger } = checkText(d.code);
+    if (danger.length) out.push(finding('SL040', item, `Found: ${danger.slice(0, 5).join('; ')}${danger.length > 5 ? `; and ${danger.length - 5} more` : ''}.`));
+  }
   if (d.beside) out.push(...textFindings(item, d.beside.map((f) => ({ ...f, type: 'script' })), 'SL040'));
   if (['skill', 'command', 'subagent', 'instructions'].includes(item.kind)) {
     out.push(...textFindings(item, [{ path: null, text: d.text ?? '', type: 'main' }, ...(d.files ?? [])], 'SL040'));

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Claude Desktop: warns when "Allow bypass permissions mode" is on (new rule SL018),
+  when a trusted folder holds your whole home folder, and about risky lines in the
+  code of a desktop extension.
+- A change in the `node_modules` a desktop extension ships now counts as a change.
+
 ## 0.6.0
 
 - Covers Claude Desktop beyond its servers: desktop extensions, plugins and skills.

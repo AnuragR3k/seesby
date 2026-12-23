@@ -7,7 +7,7 @@ const VERSION = 1;
 // What a saved state knows about. Older states lack some, and a file we did not
 // look at last time is not a change.
 const NEW_CLIENTS = ['gemini', 'copilot', 'shared'];
-const TRACKS = ['instructions', 'hook-scripts', 'big-skills', 'linked-files', 'cursor', 'vscode', 'modules', 'desktop-apps', ...NEW_CLIENTS];
+const TRACKS = ['instructions', 'hook-scripts', 'big-skills', 'linked-files', 'cursor', 'vscode', 'modules', 'desktop-apps', 'extension-modules', ...NEW_CLIENTS];
 
 export function loadState(file) {
   try {
@@ -66,7 +66,7 @@ export function diff(prev, items, { projects = [], now = new Date() } = {}) {
       continue;
     }
     const files = knows('hook-scripts') ? changedFiles(old.files, it.files) : [];
-    const hash = old.hash !== it.hash && (!it.big || knows('big-skills'));
+    const hash = old.hash !== it.hash && (!it.big || knows('big-skills')) && (!it.rehash || knows(it.rehash));
     if (hash || files.length) {
       pending[it.id] = entry(it, day);
       changed.push({ ...it, changedFiles: files, since: old.since ?? prev.scannedAt?.slice(0, 10) });

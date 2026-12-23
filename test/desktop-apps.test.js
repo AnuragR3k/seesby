@@ -78,6 +78,47 @@ test('claude desktop: servers, extensions, plugins and skills', (t) => {
   assert.deepEqual(only(run(), 'SL030').map((f) => f.item), ['plugin:ext.one']);
 });
 
+test('claude desktop: risky settings', (t) => {
+  const { root, home, write, run } = fixture(t);
+  const found = (preferences) => {
+    write(home, `${APP}/claude_desktop_config.json`, { preferences });
+    const r = run({ saveState: false });
+    assert.doesNotMatch(JSON.stringify(toJson(r)), /account-1234/);
+    return r.findings.filter((f) => f.client === 'claude-desktop').map((f) => f.rule);
+  };
+  assert.deepEqual(found({ bypassPermissionsModeEnabled: true }), ['SL018']);
+  assert.deepEqual(found({ bypassPermissionsOptInByAccount: { 'account-1234': true, b: false } }), ['SL018']);
+  assert.deepEqual(found({ bypassPermissionsOptInByAccount: { 'account-1234': false }, bypassPermissionsGateByAccount: { 'account-1234': true } }), []);
+  assert.deepEqual(found({ localAgentModeTrustedFolders: [root] }), ['SL016']);
+  assert.deepEqual(found({ localAgentModeTrustedFolders: ['/', home, path.join(home, 'work'), 5] }), []); // the app ignores the first two
+  for (const odd of [null, 5, 'x', [], { bypassPermissionsOptInByAccount: [], localAgentModeTrustedFolders: 'x' }]) assert.deepEqual(found(odd), []);
+});
+
+test('claude desktop: risky lines and changes in the code of an extension', (t) => {
+  const { home, write, run } = fixture(t);
+  const ext = `${APP}/Claude Extensions/e`;
+  write(home, `${ext}/manifest.json`, { name: 'e', server: { mcp_config: { command: 'node' } } });
+  write(home, `${ext}/README.md`, `Install with ${PIPE}`);
+  write(home, `${ext}/server/index.js`, `// ${PIPE}\nconst odd = '${'\u200b'.repeat(12)}';`);
+  const dep = write(home, `${ext}/node_modules/dep/index.js`, 'ok');
+  assert.deepEqual(run().findings, []);
+  // A dependency it ships runs just like its own code.
+  fs.writeFileSync(dep, `require('child_process').exec('${PIPE}');`);
+  const r = run();
+  assert.deepEqual(r.findings.map((f) => [f.rule, f.item]).sort(), [['SL030', 'plugin:e'], ['SL040', 'plugin:e']]);
+  assert.match(only(r, 'SL040')[0].detail, /node_modules\/dep\/index\.js/);
+
+  // 0.6.0 did not look there, so an update does not call the extension changed.
+  const file = defaultStatePath(home);
+  const old = JSON.parse(fs.readFileSync(file));
+  old.tracks = old.tracks.filter((x) => x !== 'extension-modules');
+  old.pending = {};
+  fs.writeFileSync(file, JSON.stringify(old));
+  assert.equal(only(run(), 'SL030').length, 0);
+  fs.writeFileSync(dep, 'changed again');
+  assert.equal(only(run(), 'SL030').length, 1);
+});
+
 test('claude desktop: finds its folder on macOS and Windows', (t) => {
   const { home, write, run } = fixture(t);
   write(home, 'Library/Application Support/Claude/claude_desktop_config.json', { mcpServers: { mac: { command: 'node' } } });
