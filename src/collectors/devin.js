@@ -170,16 +170,16 @@ function addConfig(out, dir, ctx) {
     const mine = !ctx.project; // a project file can only hold permissions
     out.settings.push({ ...ctx, source: file, data: {
       allow, mode: mine ? cfg.permission_mode : null, remote: mine && cfg.local_tools_bypass_permissions === true,
-      wide: allow.filter((r) => coversHome(writeFolder(r), out.home)),
+      wide: allow.filter((r) => coversHome(writeFolder(r, out.home), out.home)),
     } });
   }
   return own;
 }
 
-/** "Write(~/**)" is about "~", and "Write(/**)" about "/". */
-function writeFolder(rule) {
+/** "Write(~/**)" is about "~", and "Write(/**)" about the whole drive the home folder is on. */
+function writeFolder(rule, home) {
   const glob = rule.match(/^Write\((.*)\)$/i)?.[1].trim() ?? '';
-  return glob.startsWith('/') && !glob.replace(/[/*]/g, '') ? '/' : glob.replace(/[\\/]\*+$/, '');
+  return glob.startsWith('/') && !glob.replace(/[/*]/g, '') ? path.parse(home).root : glob.replace(/[\\/]\*+$/, '');
 }
 
 /** What "devin plugins install" and required plugins leave behind: installed.json says which count. */
