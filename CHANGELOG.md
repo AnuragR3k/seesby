@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - Covers Claude Desktop beyond its servers: desktop extensions, plugins and skills.
 - Covers Devin Desktop and the Devin CLI, the new name of Windsurf: rules, skills,
