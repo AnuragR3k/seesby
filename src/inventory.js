@@ -66,7 +66,7 @@ export function withServerScripts(it, { home, known = [] }) {
   const find = (cwd) => commandScripts(words, { home, project: it.project ?? undefined, pluginRoot: d.pluginRoot ?? undefined, cwd });
   const places = [base, ...[d.cwd, flag].filter(Boolean).map((p) => path.resolve(base, p.replace(/^~(?=[\\/])/, () => home).replace(/\$\{?(workspaceFolder|CLAUDE_PROJECT_DIR|CLAUDE_PLUGIN_ROOT)\}?/, () => base)))];
   const scripts = [...new Map(places.flatMap(find).map((s) => [s.path, s])).values()]
-    .filter((s) => s.text && !known.some((dir) => s.path.startsWith(dir + path.sep)));
+    .filter((s) => s.text && !known.some((dir) => path.normalize(s.path).startsWith(path.normalize(dir) + path.sep)));
   if (!scripts.length) return it;
   return { ...it, files: Object.fromEntries(scripts.map((s) => [s.path, s.hash])), details: { ...d, code: scripts.map((s) => ({ path: s.path, text: s.text, type: 'script' })) } };
 }

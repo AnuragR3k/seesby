@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 - `strayload report` writes a page you can print or hand to someone, from a new scan or
   from saved scans of several computers.

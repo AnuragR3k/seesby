@@ -27,6 +27,7 @@ test('the top says what to do, and home folders are shortened', () => {
   assert.match(html, /Good to know/);
   assert.doesNotMatch(html, /zed/);
   assert.match(page({ findings: [hit('SL001', { source: '/home/zed/a/68252f56-3181-4961-b1a7-406ac7c0ccd8/b.json' })] }), /~\/a\/…\/b\.json/);
+  assert.match(reportHtml([readScan(saved({ home: 'C:\\Users\\zed', findings: [hit('SL001', { source: 'C:\\Users\\zed\\.claude.json' })] }), 'a')]), /<code>~\\\.claude\.json/);
   assert.match(page({}), /No problems found/);
   assert.match(page({}), /It is not a certificate/);
 });

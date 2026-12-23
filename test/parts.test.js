@@ -55,7 +55,7 @@ test('a changed skill names its files, or folders when there are many', (t) => {
   fs.rmSync(path.join(home, '.claude/skills/a/old.txt'));
   write('.claude/skills/b/data/7.txt', 'two');
   assert.deepEqual(changes().sort(), ['What: file __proto__ (new), file scripts/x.py, file old.txt (gone).', 'What: folder data.']);
-  for (let i = 0; i < 9; i++) write(`.claude/skills/a/n${i}\x1b[31m`, 'x');
+  for (let i = 0; i < 9; i++) write(`.claude/skills/a/n${i}${process.platform === 'win32' ? '' : '\x1b[31m'}`, 'x');
   assert.ok(changes().some((c) => / and \d+ more\.$/.test(c) && !c.includes('\x1b')));
 });
 

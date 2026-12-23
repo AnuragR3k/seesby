@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { RULES, SEVERITIES, finding } from './rules.js';
 import { CLIENTS, groupByRule, plural } from './report.js';
-import { VERSION, cleanName, shortName, tilde } from './util.js';
+import { VERSION, cleanName, shortName } from './util.js';
 
 export class ReportError extends Error {}
 export const MARK = '<!-- strayload report -->';
@@ -72,12 +72,13 @@ export function readScan(text, name) {
   }
   if (d?.tool !== 'strayload' || !Array.isArray(d.items) || !Array.isArray(d.findings) || !str(d.scannedAt) || Number.isNaN(Date.parse(d.scannedAt))) throw new ReportError(`${name} is not a saved scan. Make one with: strayload scan --json > ${name}`);
   const home = str(d.home);
+  // The scan may come from another system, so both kinds of slash count.
   const short = (s) => (home ? s.split(home + '/').join('~/').split(home + '\\').join('~\\') : s);
   const read = (f) => {
     // Leaving a problem out without a word would be worse than stopping.
     if (!Object.hasOwn(RULES, f.rule)) throw new ReportError(`${name} has a finding this version does not know (${cleanName(f.rule)}). Update Strayload.`);
     return {
-      ...finding(f.rule, { client: str(f.client) ?? '', source: str(f.source) && tilde(f.source, home) }, short(str(f.detail) ?? '')),
+      ...finding(f.rule, { client: str(f.client) ?? '', source: str(f.source) && short(f.source) }, short(str(f.detail) ?? '')),
       item: str(f.item), computer: name, reason: str(f.reason), acceptedOn: str(f.acceptedOn),
     };
   };
