@@ -129,8 +129,8 @@ VS Code covers profiles, Insiders and VSCodium, prompt files, agents, the extra
 folders your settings name, and extensions that give agents tools or text. It also
 reads the files of Copilot, Claude Code and `.agents/skills`, which are listed
 there. Strayload can't see choices kept inside the app, such as a plugin switched
-off for one workspace or an approval you clicked. This part follows VS Code's docs
-and source code; it has not been compared with the running app yet.
+off for one workspace or an approval you clicked. What it lists was compared with
+what VS Code 1.151.1 loads from the same files.
 
 Instruction files are also found in subfolders and in the folders above a
 project, wherever the agent would read them. Files pulled in with `@path` links

@@ -1,5 +1,5 @@
-// VS Code. File locations, formats and settings follow its docs and its source
-// (microsoft/vscode at 002aecd). It was not run against the app itself.
+// VS Code. File locations, formats and settings follow its docs and source, and
+// were compared with the lists VS Code 1.151.1 itself gives for the same files.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -45,9 +45,10 @@ test('vscode: lists what the user and the project give it', (t) => {
   write(home, `${USER}/prompts/readme.md`, 'not loaded');
   write(proj, '.vscode/mcp.json', { servers: { b: { url: 'https://example.com/mcp' } } });
   write(proj, '.github/prompts/go.prompt.md', 'Go');
-  write(proj, '.github/chatmodes/plan.chatmode.md', '# plan');
+  write(proj, '.github/chatmodes/plan.chatmode.md', '# no longer loaded');
+  write(proj, '.github/prompts/deep/no.prompt.md', 'subfolders are not read');
   assert.deepEqual(names(run()), [
-    'project command:go', 'project mcp-server:b', 'project subagent:plan',
+    'project command:go', 'project mcp-server:b',
     'user command:fix', 'user instructions:prompts/style', 'user mcp-server:a', 'user subagent:helper', 'user subagent:old',
   ]);
 });
@@ -78,7 +79,7 @@ test('vscode: extra places named in settings are searched, and the usual ones no
   write(proj, 'off/c.prompt.md', 'c');
   write(proj, '.github/prompts/d.prompt.md', 'd');
   write(proj, '.vscode/settings.json', {
-    'chat.instructionsFilesLocations': { 'packages/*/ai': 'true' },
+    'chat.instructionsFilesLocations': { 'packages/*/ai/*.md': 'true' },
     'chat.agentSkillsLocations': { 'tools/skills': true },
     'chat.hookFilesLocations': { 'ci/hooks.json': true },
   });
@@ -92,6 +93,33 @@ test('vscode: extra places named in settings are searched, and the usual ones no
   }
   assert.equal(got.length, 7, got.join(', '));
   assert.equal(only(r, 'SL021').length, 1);
+});
+
+test('vscode: only what the app loads from an extra place is listed', (t) => {
+  const { home, proj, write, run } = fixture(t);
+  write(home, `${USER}/settings.json`, {
+    'chat.promptFilesLocations': { p: true, 'docs/**/*.prompt.md': true, '*/any/*': true, 'x/*': true, '*/folder': true, '~/h/**': true, [path.join(proj, 'full')]: true },
+    'chat.agentFilesLocations': { a: true, 'w/*': true, [path.join(proj, 'full')]: true },
+    'chat.instructionsFilesLocations': { i: true },
+    'chat.agentSkillsLocations': { s: true },
+  });
+  for (const f of ['p/1', 'p/deep/no', 'docs/2', 'docs/v1/x/3', 'k/any/4', 'k/any/deep/no', 'x/5', 'k/folder/no', 'full/6']) write(proj, `${f}.prompt.md`, f);
+  write(home, 'h/y/7.prompt.md', '7');
+  for (const f of ['a/1.agent.md', 'a/plain.md', 'a/deep/no.agent.md', 'w/z/no.agent.md', 'full/no.agent.md', 'i/1.instructions.md', 'i/deep/2.instructions.md', 's/one/SKILL.md', 's/deep/no/SKILL.md']) write(proj, f, f);
+  assert.deepEqual(names(run()), [
+    'project command:docs/2', 'project command:docs/v1/x/3', 'project command:k/any/4', 'project command:p/1', 'project command:x/5',
+    'project instructions:i/1', 'project instructions:i/deep/2', 'project skill:s/one', 'project subagent:a/1',
+    'user command:' + path.join(proj, 'full').split(path.sep).join('/') + '/6', 'user command:h/y:7',
+  ].sort());
+});
+
+test('vscode: a costly wildcard does not hang the scan', (t) => {
+  const { home, proj, write, run } = fixture(t);
+  write(home, `${USER}/settings.json`, { 'chat.promptFilesLocations': { [`${'*a'.repeat(60)}*b/${'**/'.repeat(30)}z`]: true } });
+  write(proj, `${'a'.repeat(200)}/${'a/'.repeat(4)}${'a'.repeat(200)}.prompt.md`, 'x');
+  const start = Date.now();
+  run();
+  assert.ok(Date.now() - start < 5000);
 });
 
 test('vscode: a setting naming the home folder or the whole disk does not start a search there', (t) => {
@@ -130,7 +158,7 @@ test('vscode: installed and local agent plugins are listed with what they hold',
   write(home, 'dev/mine/more/d.md', 'd');
   write(home, 'dev/mine/rules/r.mdc', 'r');
   write(home, 'dev/mine/plugin.json', { name: 'mine', commands: { paths: ['more'] } });
-  write(home, `${USER}/settings.json`, { 'chat.pluginLocations': { '~/dev/mine': true, '~/dev/gone': true }, 'chat.plugins.enabledPlugins': { 'two@o/r': false } });
+  write(home, `${USER}/settings.json`, { 'chat.pluginLocations': { '~/dev/mine': true, '~/dev/gone': true } });
   const r = run();
   const got = names(r);
   for (const n of ['one@o/r', 'two@o/r', 'mine@local']) assert.ok(got.includes(`user plugin:${n}`), `${n} in ${got.join(', ')}`);
@@ -138,7 +166,33 @@ test('vscode: installed and local agent plugins are listed with what they hold',
   for (const n of ['command:mine@local/c', 'command:mine@local/d', 'instructions:mine@local/rules/r']) assert.ok(got.includes(`user ${n}`), `${n} in ${got.join(', ')}`);
   assert.ok(!got.some((n) => /left-over|far|gone|:z$/.test(n)));
   assert.equal(only(r, 'SL022').length, 1);
-  assert.equal(r.items.find((i) => i.name === 'two@o/r').details.enabled, false);
+});
+
+test('vscode: a plugin is read by the rules of its format', (t) => {
+  const { home, proj, write, run } = fixture(t);
+  const parts = (at, sub = '') => {
+    for (const f of ['agents/a.md', 'commands/c.md', 'rules/r.mdc']) write(at, `${sub}${f}`, f);
+    write(at, 'hooks.json', { hooks: { Stop: [{ type: 'command', command: 'echo top' }] } });
+    write(at, `${sub}hooks/hooks.json`, { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo nested' }] }] } });
+  };
+  const at = (n) => path.join(home, 'plug', n);
+  for (const n of ['bare', 'claude', 'copilot']) parts(at(n));
+  write(at('claude'), '.claude-plugin/plugin.json', { name: 'claude' });
+  write(at('copilot'), 'plugin.json', { name: 'copilot' });
+  parts(at('newest'), 'com.github.copilot/');
+  write(at('newest'), 'plugin.json', { $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'newest' });
+  write(at('newest'), 'commands/not-read.md', 'x');
+  parts(path.join(proj, 'mine'));
+  write(home, `${USER}/settings.json`, {
+    'chat.pluginLocations': { '~/plug/bare': true, '~/plug/claude': true, '~/plug/copilot': true, '~/plug/newest': true, mine: true },
+    'chat.plugins.enabledPlugins': { 'claude@local': false }, // only a company policy can use this
+  });
+  const r = run();
+  const hooks = r.items.filter((i) => i.kind === 'hook').map((i) => `${i.name.split('@')[0]} ${i.details.command}`).sort();
+  assert.deepEqual(hooks, ['bare echo top', 'claude echo nested', 'copilot echo top', 'mine echo top', 'newest echo nested']);
+  for (const kind of ['subagent', 'command', 'instructions', 'plugin']) assert.equal(r.items.filter((i) => i.client === 'vscode' && i.kind === kind).length, 5, kind);
+  assert.ok(names(r).includes('project plugin:mine@local'));
+  assert.equal(r.items.find((i) => i.name === 'claude@local').details.enabled, true);
 });
 
 test('vscode: extensions that give agents something are listed, the others are not', (t) => {

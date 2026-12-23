@@ -170,7 +170,7 @@ function addPlugins(out, base, ctx, enabled, installed) {
   }
 }
 
-const manifestOf = (root) => MANIFESTS.map((f) => path.join(root, f)).find(exists);
+const manifestOf = (root, names = MANIFESTS) => names.map((f) => path.join(root, f)).find(exists);
 
 function pluginName(root) {
   const { name } = object(readJson(manifestOf(root)));
@@ -179,7 +179,7 @@ function pluginName(root) {
 
 /** One plugin and all it holds. VS Code takes the same formats, and does without a manifest. */
 export function addPlugin(out, root, name, ctx, enabled = true, layout = {}) {
-  const manifestFile = manifestOf(root) ?? root;
+  const manifestFile = manifestOf(root, layout.manifests) ?? root;
   const manifest = (manifestFile !== root && load(out, manifestFile, ctx)) || {};
   const on = typeof enabled === 'function' ? enabled(name) : enabled;
   const details = { version: manifest.version ?? null, installPath: root, enabled: on };
@@ -192,5 +192,5 @@ export function addPlugin(out, root, name, ctx, enabled = true, layout = {}) {
     mapServer: (s) => (on || !s || typeof s !== 'object' ? s : { ...s, disabled: true }),
     ...layout,
   });
-  out.items.push(...markdownItems(path.join(root, 'com.github.copilot', 'agents'), 'subagent', ctx, `${name}/`, AGENT));
+  if (!layout.agents) out.items.push(...markdownItems(path.join(root, 'com.github.copilot', 'agents'), 'subagent', ctx, `${name}/`, AGENT));
 }

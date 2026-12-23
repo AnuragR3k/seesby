@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readJson, isDir, listDir, exists, coversHome } from '../util.js';
-import { mcpServerItems, skillItem, skillItems, markdownItems, instructionItems, hookItems, makeItem } from '../inventory.js';
+import { mcpServerItems, skillItem, markdownItems, instructionItems, hookItems, makeItem } from '../inventory.js';
 import { hookMap, addPlugin as addCopilotPlugin } from './copilot.js';
 
 const CLIENT = 'vscode';
@@ -19,20 +19,47 @@ const MARKDOWN = /(\.(agent|chatmode|prompt|instructions))?\.md$/;
 const LOCATIONS = {
   'chat.promptFilesLocations': { kind: 'command', ext: PROMPT },
   'chat.instructionsFilesLocations': { kind: 'instructions', ext: INSTRUCTIONS },
-  'chat.agentFilesLocations': { kind: 'subagent', ext: MARKDOWN },
-  'chat.modeFilesLocations': { kind: 'subagent', ext: AGENT },
+  'chat.agentFilesLocations': { kind: 'subagent', ext: AGENT },
   'chat.agentSkillsLocations': { kind: 'skill' },
   'chat.hookFilesLocations': { kind: 'hook' },
 };
-// Unlike Copilot, VS Code also looks in these folders of a plugin.
-const own = (dir) => [dir, `com.github.copilot/${dir}`];
-const PLUGIN = { both: true, commands: own('commands'), commandExt: /\.md$/, rules: own('rules'), ruleExt: /(\.instructions\.md|\.mdc)$/ };
+const WILD = /[*?[\]{}]/;
 // Usual places, listed here or under Copilot, Claude Code and "Shared".
-const USUAL = /^(~\/)?\.(github\/(prompts|instructions|agents|chatmodes|skills|hooks)|copilot\/(instructions|agents|skills|hooks)|claude\/(rules|agents|skills|settings(\.local)?\.json)|agents\/skills)\/?$/;
+const USUAL = /^(~\/)?\.(github\/(prompts|instructions|agents|skills|hooks)|copilot\/(instructions|agents|skills|hooks)|claude\/(rules|agents|skills|settings(\.local)?\.json)|agents\/skills)\/?$/;
 
 const object = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
-const addPlugin = (out, root, name, ctx, enabled) => addCopilotPlugin(out, root, name, ctx, enabled, PLUGIN);
 const under = (dir, p) => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+
+/** VS Code takes several plugin formats. Each has its own usual folders and hook file. */
+function addPlugin(out, root, name, ctx) {
+  const newest = /^https:\/\/agent-plugins\.org\//.test(object(readJson(path.join(root, 'plugin.json'))).$schema);
+  const claude = ['.plugin/plugin.json', '.claude-plugin/plugin.json'];
+  const at = newest ? 'com.github.copilot/' : '';
+  const nested = newest || root.split(path.sep).includes('.claude') || claude.some((f) => exists(path.join(root, f)));
+  addCopilotPlugin(out, root, name, ctx, true, {
+    both: true,
+    manifests: newest ? ['plugin.json'] : [...claude, 'plugin.json', '.github/plugin/plugin.json'],
+    agents: [`${at}agents`], commands: [`${at}commands`], commandExt: /\.md$/, rules: [`${at}rules`], ruleExt: /(\.instructions\.md|\.mdc)$/,
+    hookFiles: [nested ? `${at}hooks/hooks.json` : 'hooks.json'],
+  });
+}
+
+/** Matching with wildcards, in steps that cannot blow up. p and s are text or lists. */
+function wild(p, s, star, same) {
+  let [i, j, back, mark] = [0, 0, -1, 0];
+  while (j < s.length) {
+    if (i < p.length && p[i] === star) [back, mark] = [i++, j];
+    else if (i < p.length && same(p[i], s[j])) { i++; j++; }
+    else if (back >= 0) [i, j] = [back + 1, ++mark];
+    else return false;
+  }
+  while (p[i] === star) i++;
+  return i === p.length;
+}
+
+/** Whether a path fits a pattern such as "docs/**\/*.prompt.md". Sets like {a,b} count as "*". */
+const fits = (pattern, file) => wild(pattern.replace(/\{[^}]*\}|\[[^\]]*\]/g, '*').split('/'), file.split('/'), '**',
+  (p, s) => wild(p, s, '*', (a, b) => a === b || a === '?'));
 
 /** The folder where VS Code, or an editor made from it, keeps its data. */
 function dataDir(app, { home, platform, env = {} }) {
@@ -71,6 +98,7 @@ export const vscodeProjects = (ctx) => BUILDS.flatMap((b) => editorProjects(b.ap
 export function collectVscode({ home, projects, folders, platform, env, allProjects }) {
   const out = { home, items: [], settings: [], sources: [], unreadable: [] };
   const user = { client: CLIENT, scope: 'user', project: null };
+  const nearby = new Set(); // plugin folders in user settings, relative to each project
   const everywhere = []; // locations in user settings, which count in every project
 
   for (const { app, dot, prefix } of BUILDS) {
@@ -79,21 +107,21 @@ export function collectVscode({ home, projects, folders, platform, env, allProje
     const names = Object.fromEntries((Array.isArray(saved) ? saved : []).map((p) => [p?.location, p?.name]));
     const profiles = listDir(path.join(dir, 'profiles')).filter((e) => e.isDirectory())
       .map((e) => [path.join(dir, 'profiles', e.name), `${prefix}${typeof names[e.name] === 'string' ? names[e.name] : e.name}/`]);
-    const off = {};
     for (const [at, tag] of [[dir, prefix], ...profiles]) {
       addServers(out, path.join(at, 'mcp.json'), user, tag);
       const cfg = addSettings(out, path.join(at, 'settings.json'), user, tag);
-      Object.assign(off, object(cfg['chat.plugins.enabledPlugins']));
       everywhere.push(...locations(cfg));
       for (const [kind, ext] of [['command', PROMPT], ['instructions', INSTRUCTIONS], ['subagent', AGENT]]) {
-        out.items.push(...markdownItems(path.join(at, 'prompts'), kind, user, `${tag}${kind === 'instructions' ? 'prompts/' : ''}`, ext));
+        out.items.push(...inFolder(path.join(at, 'prompts'), kind, user, `${tag}${kind === 'instructions' ? 'prompts/' : ''}`, ext));
       }
       for (const [p, on] of Object.entries(object(cfg['chat.pluginLocations']))) {
         const root = p.trim().replace(/^~(?=[\\/])/, () => home);
-        if (on !== false && path.isAbsolute(root) && isDir(root)) addPlugin(out, root, `${prefix}${path.basename(root)}@local`, user);
+        if (!root || on === false) continue;
+        if (!path.isAbsolute(root)) nearby.add(root);
+        else if (isDir(root)) addPlugin(out, root, `${prefix}${path.basename(root)}@local`, user);
       }
     }
-    addInstalledPlugins(out, path.join(home, dot, 'agent-plugins'), user, prefix, off);
+    addInstalledPlugins(out, path.join(home, dot, 'agent-plugins'), user, prefix);
     addExtensions(out, path.join(home, dot, 'extensions'), user, prefix);
     for (const file of allProjects === false ? [] : opened(app, { home, platform, env }).files) {
       const cfg = load(out, file, { ...user, scope: 'project', project: path.dirname(file) });
@@ -101,15 +129,18 @@ export function collectVscode({ home, projects, folders, platform, env, allProje
     }
   }
   const personal = everywhere.filter((l) => /^~[\\/]/.test(l.at) || path.isAbsolute(l.at));
-  for (const l of personal) addLocation(out, l, l.at.replace(/^~(?=[\\/])/, () => home), user);
+  for (const l of personal) addLocation(out, l, path.normalize(l.at.replace(/^~(?=[\\/])/, () => home)), user);
 
   for (const proj of projects) {
     if (!isDir(proj)) continue;
     const ctx = { client: CLIENT, scope: 'project', project: proj };
     addServers(out, path.join(proj, '.vscode', 'mcp.json'), ctx);
     const cfg = addSettings(out, path.join(proj, '.vscode', 'settings.json'), ctx);
-    out.items.push(...markdownItems(path.join(proj, '.github', 'prompts'), 'command', ctx, '', PROMPT));
-    out.items.push(...markdownItems(path.join(proj, '.github', 'chatmodes'), 'subagent', ctx, '', AGENT));
+    out.items.push(...inFolder(path.join(proj, '.github', 'prompts'), 'command', ctx, '', PROMPT));
+    for (const p of nearby) {
+      const root = path.resolve(proj, p);
+      if (isDir(root)) addPlugin(out, root, `${path.basename(root)}@local`, ctx);
+    }
     const below = [{ dir: proj, files: new Set(listDir(proj).filter((e) => !e.isDirectory()).map((e) => e.name)) }, ...(folders?.get(proj) ?? [])];
     for (const l of [...everywhere.filter((x) => !personal.includes(x)), ...locations(cfg)]) {
       addLocation(out, l, path.resolve(proj, l.at.replace(/^~(?=[\\/])/, () => home)), ctx, below);
@@ -181,17 +212,27 @@ function locations(cfg) {
     .filter((at) => at && !USUAL.test(at)).map((at) => ({ ...what, at })));
 }
 
+/** Instructions are also read from subfolders; prompts and agents are not. */
+function inFolder(dir, kind, ctx, prefix, ext) {
+  if (kind === 'instructions' || !isDir(dir)) return markdownItems(dir, kind, ctx, prefix, ext);
+  return listDir(dir).filter((e) => !e.isDirectory()).flatMap((e) => markdownItems(path.join(dir, e.name), kind, ctx, prefix, ext));
+}
+
 /**
  * Lists what is in a place named by a setting. below: the folders of the project,
  * already searched with a limit, so that a setting naming "." cannot stall a scan.
  */
 function addLocation(out, { kind, ext, at }, full, ctx, below) {
+  const many = WILD.test(at);
+  // Wildcards and full paths work for prompts and instructions only.
+  if ((many || path.isAbsolute(at)) && !['command', 'instructions'].includes(kind)) return;
   const parts = full.split(path.sep);
-  const glob = parts.findIndex((p) => /[*?[\]{}]/.test(p));
-  const base = path.normalize(glob < 0 ? full : parts.slice(0, glob).join(path.sep) || path.sep);
-  const inProject = below && under(ctx.project, base) || below?.some((f) => f.dir === path.dirname(base));
+  const base = path.normalize(many ? parts.slice(0, parts.findIndex((p) => WILD.test(p))).join(path.sep) || path.sep : full);
+  const inProject = below && under(ctx.project, base);
   if (!inProject && (coversHome(base, out.home) || (ctx.project && under(base, ctx.project)))) return;
-  const label = (p) => (ctx.project ? path.relative(ctx.project, p) : path.join(at.split(/[*?[\]{}]/)[0], path.relative(base, p))).split(path.sep).join('/');
+  const slashes = (p) => p.split(path.sep).join('/');
+  const label = (p) => slashes(ctx.project ? path.relative(ctx.project, p) : p.replace(out.home + path.sep, ''));
+  const wanted = (file) => !many || fits(slashes(full), slashes(file));
 
   if (kind === 'hook') {
     const files = base.endsWith('.json') ? [base] : listDir(base).filter((e) => e.name.endsWith('.json')).map((e) => path.join(base, e.name));
@@ -199,28 +240,26 @@ function addLocation(out, { kind, ext, at }, full, ctx, below) {
       const cfg = load(out, file, ctx);
       if (cfg?.hooks) out.items.push(...hookItems(hookMap(cfg.hooks), { ...ctx, source: file, home: out.home }, `${label(file).slice(0, -5)}/`));
     }
-    return;
-  }
-  if (!inProject) {
-    if (kind === 'skill') out.items.push(...(exists(path.join(base, 'SKILL.md')) ? [skillItem(base, label(base), ctx)] : skillItems(base, ctx, `${label(base)}/`)));
-    else out.items.push(...markdownItems(base, kind, ctx, isDir(base) ? `${label(base)}/` : '', ext));
-    return;
-  }
-  for (const { dir, files } of below) {
-    if (!under(base, dir) && dir !== path.dirname(base)) continue;
-    if (kind === 'skill') {
-      if (files.has('SKILL.md') && under(base, dir)) out.items.push(skillItem(dir, label(dir) || path.basename(dir), ctx));
-      continue;
+  } else if (kind === 'skill') {
+    for (const dir of [base, ...listDir(base).map((e) => path.join(base, e.name))]) {
+      if (exists(path.join(dir, 'SKILL.md'))) out.items.push(skillItem(dir, label(dir) || path.basename(dir), ctx));
     }
-    for (const name of files) {
-      const file = path.join(dir, name);
-      if (under(base, file)) out.items.push(...markdownItems(file, kind, ctx, label(dir) ? `${label(dir)}/` : '', ext));
+  } else if (!inProject) {
+    const found = many ? markdownItems(base, kind, ctx, `${label(base)}/`, ext) : inFolder(base, kind, ctx, isDir(base) ? `${label(base)}/` : '', ext);
+    out.items.push(...found.filter((it) => wanted(it.source)));
+  } else {
+    for (const { dir, files } of below) {
+      const here = many || kind === 'instructions' ? under(base, dir) : dir === base;
+      for (const name of files) {
+        const file = path.join(dir, name);
+        if ((here && wanted(file)) || file === base) out.items.push(...markdownItems(file, kind, ctx, label(dir) ? `${label(dir)}/` : '', ext));
+      }
     }
   }
 }
 
 /** agent-plugins/installed.json lists what was installed from a marketplace. */
-function addInstalledPlugins(out, dir, ctx, prefix, enabled) {
+function addInstalledPlugins(out, dir, ctx, prefix) {
   const { installed } = load(out, path.join(dir, 'installed.json'), ctx) ?? {};
   for (const p of Array.isArray(installed) ? installed : []) {
     let root = null;
@@ -229,7 +268,7 @@ function addInstalledPlugins(out, dir, ctx, prefix, enabled) {
     } catch { /* not on this computer */ }
     if (!root || !isDir(root)) continue;
     const name = `${typeof p.name === 'string' ? p.name : path.basename(root)}@${p.marketplace}`;
-    addPlugin(out, root, prefix + name, ctx, enabled[name] !== false);
+    addPlugin(out, root, prefix + name, ctx);
   }
 }
 

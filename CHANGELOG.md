@@ -10,6 +10,7 @@
   Copilot traffic.
 - New rule SL017: the agent can open any website without asking.
 - Scans the folders and workspaces you have opened in VS Code.
+- Compared with VS Code 1.151.1 itself: nothing it loaded from the test files was missed.
 
 ## 0.2.0
 

@@ -24,7 +24,7 @@ export function expand(v, vars) {
  * manifestFirst: a hook entry in the manifest replaces the usual file, and a server
  * entry wins over one of the same name in the usual files,
  * both: folder names in the manifest add to the usual ones instead of replacing them,
- * commands, rules: usual folders, agentExt, commandExt, ruleExt, vars, mapHooks, mapServer, cwd }
+ * agents, commands, rules: usual folders, agentExt, commandExt, ruleExt, vars, mapHooks, mapServer, cwd }
  */
 export function addPluginContents(out, root, plugin, ctx, manifest, manifestFile, layout) {
   const prefix = `${plugin}/`;
@@ -34,7 +34,7 @@ export function addPluginContents(out, root, plugin, ctx, manifest, manifestFile
   for (const d of skills) out.items.push(...skillItems(d, ctx, prefix));
   if (layout.dirs && !skills.some(isDir) && exists(path.join(root, 'SKILL.md'))) out.items.push(skillItem(root, plugin, ctx));
   for (const d of dirs('commands', layout.commands ?? (layout.dirs ? [] : ['commands']))) out.items.push(...markdownItems(d, 'command', ctx, prefix, layout.commandExt));
-  for (const d of dirs('agents', ['agents'])) out.items.push(...markdownItems(d, 'subagent', ctx, prefix, layout.agentExt));
+  for (const d of dirs('agents', layout.agents ?? ['agents'])) out.items.push(...markdownItems(d, 'subagent', ctx, prefix, layout.agentExt));
   if (layout.rules) for (const d of dirs('rules', layout.rules)) out.items.push(...markdownItems(d, 'instructions', ctx, `${prefix}rules/`, layout.ruleExt));
 
   const addHooks = (hooks, source) => out.items.push(...hookItems(layout.mapHooks ? layout.mapHooks(hooks) : hooks, { ...ctx, source, home: out.home, pluginRoot: root, cwd: layout.cwd ? root : undefined }, prefix));
