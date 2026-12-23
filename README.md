@@ -255,7 +255,9 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 - Past 2,000 files or 20 MB in one skill, only file names and sizes are compared.
 - In the code of a Claude Desktop extension, only a few patterns count as risky, such
   as a download piped into a shell. Compiled programs are watched for changes only.
-- It reads the script a hook names, not other files that script loads.
+- It reads the script a hook or local MCP server names, not other files that script
+  loads. A server that is a compiled program is not watched for changes, and nor is
+  the code of a package that `npx` or `uvx` downloads.
 - Instruction files inside `node_modules` are skipped. So are subfolders past the
   first 20,000 in one project (the report says so) and linked files over 1 MB.
 - A linked file is listed even if you told Claude Code not to load it, and so are

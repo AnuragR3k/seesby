@@ -6,7 +6,7 @@ import { sha256, stableStringify, readTree, commandScripts, readText, listDir, i
  * { id, client, scope, project, kind, name, source, hash, details }
  *  - kind: mcp-server | skill | command | subagent | plugin | hook | instructions
  *  - scope: user | project | local | managed
- *  - files: { path: hash } of scripts a hook runs, compared apart from hash
+ *  - files: { path: hash } of scripts a hook or server runs, compared apart from hash
  *  - tree: { path: hash } of every file, for items that are a folder
  *  - details: kind-specific fields used by rules (never shown raw)
  */
@@ -39,7 +39,9 @@ export function mcpServerItems(servers, ctx) {
       disabled: cfg.disabled === true || cfg.enabled === false,
       ...(cfg.trusted === true ? { trusted: true } : {}), // set by the Gemini collector
     };
-    return makeItem({ ...ctx, kind: 'mcp-server', name, hashInput: details, details });
+    // Where it starts, to find its script. Not part of the hash: older scans lack it.
+    const start = { cwd: typeof cfg.cwd === 'string' ? cfg.cwd : null, pluginRoot: ctx.pluginRoot ?? null };
+    return makeItem({ ...ctx, kind: 'mcp-server', name, hashInput: details, details: { ...details, ...start } });
   });
 }
 
@@ -48,6 +50,25 @@ function plainMap(m) {
   const out = {};
   for (const [k, v] of Object.entries(m)) out[k] = String(v);
   return out;
+}
+
+/**
+ * Add the scripts local servers run, such as "node server.js". Compiled programs are
+ * left out: apps update theirs all the time. known: folders whose files are watched already.
+ */
+export function withServerScripts(it, { home, known = [] }) {
+  const d = it.details;
+  if (it.kind !== 'mcp-server' || it.client === 'published' || !d.command) return it;
+  const base = it.project ?? d.pluginRoot ?? home;
+  const words = [d.command, ...d.args];
+  const at = words.findIndex((w) => /^--(directory|cwd)$/.test(w)); // uv --directory <dir> run server.py
+  const flag = at === -1 ? words.find((w) => /^--(directory|cwd)=/.test(w))?.replace(/^[^=]*=/, '') : words[at + 1];
+  const find = (cwd) => commandScripts(words, { home, project: it.project ?? undefined, pluginRoot: d.pluginRoot ?? undefined, cwd });
+  const places = [base, ...[d.cwd, flag].filter(Boolean).map((p) => path.resolve(base, p.replace(/^~(?=[\\/])/, () => home).replace(/\$\{?(workspaceFolder|CLAUDE_PROJECT_DIR|CLAUDE_PLUGIN_ROOT)\}?/, () => base)))];
+  const scripts = [...new Map(places.flatMap(find).map((s) => [s.path, s])).values()]
+    .filter((s) => s.text && !known.some((dir) => s.path.startsWith(dir + path.sep)));
+  if (!scripts.length) return it;
+  return { ...it, files: Object.fromEntries(scripts.map((s) => [s.path, s.hash])), details: { ...d, code: scripts.map((s) => ({ path: s.path, text: s.text, type: 'script' })) } };
 }
 
 /** Skills live in <dir>/<name>/SKILL.md. */

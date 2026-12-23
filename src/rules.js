@@ -70,7 +70,7 @@ const FIXES = {
   SL031: 'Approve it if you meant to add it.',
   SL032: 'No action needed if you removed it on purpose.',
   SL033: 'Approve it if the edit is yours. Agents follow this file without asking.',
-  SL040: 'Read the file. If you did not write it, remove it or disable the skill.',
+  SL040: 'Read the file. If you did not write it, remove it or disable the skill, server or extension that uses it.',
   SL042: 'Remove the hidden characters, or the whole file if you did not write it. Your agent can read them; you cannot.',
   SL041: 'Read the line in context. Defensive skills often quote these phrases.',
   SL060: 'Read the new tool text before you use the server again. If the change is unexpected, disable the server and ask its maintainer.',
@@ -342,7 +342,7 @@ export function checkItem(item) {
   }
 
   if (d.code) {
-    // Code an extension runs. Odd characters are normal in it, so only risky lines count.
+    // Code an extension or server runs. Odd characters are normal in it, so only risky lines count.
     const { danger } = checkText(d.code);
     if (danger.length) out.push(finding('SL040', item, `Found: ${danger.slice(0, 5).join('; ')}${danger.length > 5 ? `; and ${danger.length - 5} more` : ''}.`));
   }

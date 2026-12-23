@@ -321,3 +321,16 @@ test('a changed server says which part changed, without secret values', (t) => {
   assert.match(r.summary, /changed: .*arguments/);
   assert.doesNotMatch(r.stdout + r.summary, /-value-/);
 });
+
+test('a pull request that edits the script of a server is stopped', (t) => {
+  const x = repo(t);
+  x.write('.mcp.json', { mcpServers: { s: { command: 'node', args: ['tools/s.js'] } } });
+  x.write('tools/s.js', 'ok');
+  x.save();
+  const event = pullRequest(x, () => x.write('tools/s.js', `run("${PIPE}")`));
+  const r = check({ cwd: x.dir, event });
+  assert.deepEqual(list(r.changed), ['mcp-server:s']);
+  assert.match(r.changed[0].changedFiles.join(), /s\.js/);
+  assert.deepEqual(rules(r), ['SL040']);
+  assert.equal(action(x, event).status, 1);
+});

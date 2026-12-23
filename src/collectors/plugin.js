@@ -52,7 +52,7 @@ export function addPluginContents(out, root, plugin, ctx, manifest, manifestFile
   const addServers = (servers, source) => {
     if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return;
     const named = Object.fromEntries(Object.entries(servers).map(([k, v]) => [prefix + k, layout.mapServer ? layout.mapServer(expand(v, layout.vars ?? {})) : expand(v, layout.vars ?? {})]));
-    out.items.push(...mcpServerItems(named, { ...ctx, source }));
+    out.items.push(...mcpServerItems(named, { ...ctx, source, pluginRoot: root }));
   };
   const load = (file, add) => {
     const cfg = file && readJson(file);

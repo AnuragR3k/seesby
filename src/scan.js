@@ -9,6 +9,7 @@ import { collectVscode, editorProjects, vscodeProjects } from './collectors/vsco
 import { collectGemini, geminiProjects } from './collectors/gemini.js';
 import { collectCopilot, copilotProjects, collectShared } from './collectors/copilot.js';
 import { collectPublished } from './collectors/published.js';
+import { withServerScripts } from './inventory.js';
 import { findFolders } from './instructions.js';
 import { checkItem, checkSettings, finding, SEVERITIES } from './rules.js';
 import { loadState, saveState, diff } from './drift.js';
@@ -81,7 +82,9 @@ function collect(opts) {
 
   if (opts.published) parts.push(collectPublished({ home, root: path.resolve(cwd) }, parts.flatMap((p) => p.items)));
 
-  const items = dedupe(parts.flatMap((p) => p.items));
+  const found = parts.flatMap((p) => p.items);
+  const known = found.filter((i) => i.kind === 'plugin' && i.tree && i.details.installPath).map((i) => i.details.installPath);
+  const items = dedupe(found).map((it) => withServerScripts(it, { home, known }));
   for (const it of items) for (const [p, track] of via) if (it.project === p || it.project?.startsWith(p + path.sep)) it.track = track;
   return { home, env, projects, cut, parts, items };
 }

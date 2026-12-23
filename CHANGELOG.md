@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The script a local MCP server runs, such as `node server.js`, is now watched for
+  changes and checked for risky lines. Before, only its command was. `strayload check`
+  does this for pull requests too.
 - A changed tool now says which part changed: its command, arguments, one `env` name,
   or the files of a skill or extension. `strayload check` says it too. Values are
   never shown or saved.

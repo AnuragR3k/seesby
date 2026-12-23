@@ -161,12 +161,13 @@ const SYSTEM_DIR = /^(\/usr|\/bin|\/sbin|\/opt\/homebrew|\/nix|[A-Za-z]:\\Window
 
 /**
  * Script files a shell command names: [{ path, hash, text }]. Other files, such
- * as logs, and programs in system folders are left out.
+ * as logs, and programs in system folders are left out. command may be a list of
+ * words that are not split further, as for an MCP server.
  */
 export function commandScripts(command, { home, project, pluginRoot, cwd = project }) {
-  const vars = { HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: pluginRoot, GEMINI_PROJECT_DIR: project, PLUGIN_ROOT: pluginRoot, COPILOT_PLUGIN_ROOT: pluginRoot, CURSOR_PLUGIN_ROOT: pluginRoot, CURSOR_PROJECT_DIR: project, DEVIN_PROJECT_DIR: project, ROOT_WORKSPACE_PATH: project };
+  const vars = { HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PLUGIN_ROOT: pluginRoot, GEMINI_PROJECT_DIR: project, PLUGIN_ROOT: pluginRoot, COPILOT_PLUGIN_ROOT: pluginRoot, CURSOR_PLUGIN_ROOT: pluginRoot, CURSOR_PROJECT_DIR: project, DEVIN_PROJECT_DIR: project, ROOT_WORKSPACE_PATH: project, workspaceFolder: project, userHome: home };
   const words = (s) => (s.match(/(?:[^\s"';&|()<>]|"[^"]*"|'[^']*')+/g) ?? []).map((w) => w.replace(/["']/g, ''));
-  const all = words(command).flatMap((w) => (/\s/.test(w) ? [w, ...words(w)] : [w]));
+  const all = Array.isArray(command) ? command : words(command).flatMap((w) => (/\s/.test(w) ? [w, ...words(w)] : [w]));
   const out = new Map();
   for (const w of all) {
     const p = w.replace(/^~(?=[\\/])/, () => home ?? '~').replace(/\$\{?(\w+)\}?|%(\w+)%/g, (m, a, b) => vars[a ?? b] ?? m);
