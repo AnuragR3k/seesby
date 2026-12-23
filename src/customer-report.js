@@ -1,0 +1,236 @@
+// strayload report: one page about one or more scans, for someone who was not there.
+// It needs nothing from the internet, and can be printed or saved as a PDF.
+import path from 'node:path';
+import { RULES, SEVERITIES, finding } from './rules.js';
+import { CLIENTS, groupByRule, plural } from './report.js';
+import { VERSION, cleanName, shortName, tilde } from './util.js';
+
+export class ReportError extends Error {}
+export const MARK = '<!-- strayload report -->';
+
+// What can go wrong, for a reader who does not know these tools.
+const WHY = {
+  SL001: 'The agent can run any command, edit any file and use any tool without a person agreeing first. One bad instruction in a web page or a file is enough.',
+  SL002: 'The agent can be switched to a mode without checks and nobody sees the warning.',
+  SL003: 'The agent can run every shell command without asking, including ones that delete files or send them away.',
+  SL004: 'Opening a repository is enough to start tools chosen by whoever wrote it.',
+  SL005: 'Commands the agent runs can reach everything this person can: files, keys and the network.',
+  SL006: 'These programs run whatever they are given, so allowing one allows almost anything.',
+  SL007: 'Prompts, source code and the API key pass through this address, where others may read or change them.',
+  SL008: 'Prompts, source code and the API key pass through this address.',
+  SL009: 'The server can act through the agent without a person seeing the call.',
+  SL010: 'Each start may download a newer version. If the package is taken over, the bad version runs on its own.',
+  SL011: 'Anyone on the network path can read or change what the agent and the server say to each other.',
+  SL012: 'Anyone who can read the file has the secret, and such files often end up in backups or a repository.',
+  SL013: 'Whoever controls that address decides what runs on this computer, and can change it at any time.',
+  SL014: 'The container can reach the computer around it, so it no longer contains anything.',
+  SL015: 'Anyone who can change the repository can change what this server runs.',
+  SL016: 'Commands in the sandbox run without asking, and this one leaves a wide way out.',
+  SL017: 'Any web page can hold instructions for the agent, and an address can carry data out.',
+  SL018: 'A session can be switched to run every tool without a person agreeing first.',
+  SL020: 'It runs by itself while the agent works, so someone should know what it does.',
+  SL021: 'Whoever controls that address decides what runs here, each time the hook starts.',
+  SL022: 'The script runs by itself while the agent works.',
+  SL030: 'A tool that was fine when it was approved may do something else now.',
+  SL031: 'Nobody has confirmed that this tool belongs here.',
+  SL032: 'A tool that was approved is gone.',
+  SL033: 'Agents follow this file, so an edit changes what they do.',
+  SL040: 'The agent reads or runs this, so the line can be carried out with this person\'s access.',
+  SL041: 'The wording is sometimes used to steer an agent, and is often harmless.',
+  SL042: 'The agent can read text that a person looking at the file cannot see. This is a known way to hide orders.',
+  SL050: 'Tools named in this file could not be checked, so this report may miss them.',
+  SL060: 'Agents trust what a tool says about itself. A changed description can carry new orders.',
+  SL061: 'The agent got a new ability that nobody has confirmed.',
+  SL062: 'A tool the agent could use is gone.',
+  SL063: 'Agents trust what a tool says about itself, so text like this can make them leak data or act on their own.',
+  SL064: 'The wording is sometimes used to steer an agent, and is often harmless.',
+  SL065: 'What this server offers the agent was not checked.',
+};
+const OWASP = {
+  ASI01: 'Agent goal hijack', ASI02: 'Tool misuse and exploitation', ASI03: 'Identity and privilege abuse', ASI04: 'Agentic supply chain vulnerabilities', ASI05: 'Unexpected code execution', ASI09: 'Human-agent trust exploitation',
+};
+
+const list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
+const str = (v) => (typeof v === 'string' ? v : null);
+
+/** Text of a saved scan. PowerShell's ">" writes UTF-16. */
+export function decode(buf) {
+  if (buf[0] === 0xff && buf[1] === 0xfe) return buf.subarray(2).toString('utf16le');
+  return buf.toString('utf8').replace(/^\uFEFF/, '');
+}
+
+/**
+ * Read the output of "scan --json", which may come from someone else's computer.
+ * Titles, levels and fixes are looked up here, never taken from the file.
+ */
+export function readScan(text, name) {
+  let d;
+  try {
+    d = JSON.parse(text);
+  } catch {
+    throw new ReportError(`${name} is not a saved scan. Make one with: strayload scan --json > ${name}`);
+  }
+  if (d?.tool !== 'strayload' || !Array.isArray(d.items) || !Array.isArray(d.findings) || !str(d.scannedAt) || Number.isNaN(Date.parse(d.scannedAt))) throw new ReportError(`${name} is not a saved scan. Make one with: strayload scan --json > ${name}`);
+  const home = str(d.home);
+  const short = (s) => (home ? s.split(home + '/').join('~/').split(home + '\\').join('~\\') : s);
+  const read = (f) => {
+    // Leaving a problem out without a word would be worse than stopping.
+    if (!Object.hasOwn(RULES, f.rule)) throw new ReportError(`${name} has a finding this version does not know (${cleanName(f.rule)}). Update Strayload.`);
+    return {
+      ...finding(f.rule, { client: str(f.client) ?? '', source: str(f.source) && tilde(f.source, home) }, short(str(f.detail) ?? '')),
+      item: str(f.item), computer: name, reason: str(f.reason), acceptedOn: str(f.acceptedOn),
+    };
+  };
+  return {
+    name,
+    date: new Date(d.scannedAt).toISOString().slice(0, 10),
+    findings: list(d.findings).map(read),
+    accepted: list(d.accepted).map(read),
+    items: list(d.items).map((i) => ({ client: str(i.client) ?? '', kind: str(i.kind) ?? '', name: str(i.name) ?? '', runs: short(str(i.url) ?? [str(i.command), ...(Array.isArray(i.args) ? i.args : [])].filter((x) => typeof x === 'string').join(' ')) })),
+    projects: Array.isArray(d.projects) ? d.projects.length : 0,
+    cut: Array.isArray(d.notFullySearched) && d.notFullySearched.length > 0,
+    live: !!d.live,
+  };
+}
+
+/** Names for saved scans: the file name, made different when two are the same. */
+export function computerNames(files) {
+  const seen = new Map();
+  return files.map((f) => {
+    const base = path.basename(f).replace(/\.json$/i, '');
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return n > 1 ? `${base} (${n})` : base;
+  });
+}
+
+const esc = (s, max = 600) => cleanName(s ?? '', max).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const client = (c) => CLIENTS[c] ?? c;
+/** Folders named after a long ID say nothing to a reader. */
+const shortPath = (p) => p.replace(/(?<=[\\/])[0-9a-f]{8}[0-9a-f_-]{16,}(?=[\\/])/gi, '…');
+const itemName = (f) => (f.item ? shortName(f.item.slice(f.item.indexOf(':') + 1)) : null);
+
+/** The page. scans: from readScan. forWhom and by are optional names for the top. */
+export function reportHtml(scans, { forWhom, by } = {}) {
+  const many = scans.length > 1;
+  const groups = groupByRule(scans.flatMap((s) => s.findings));
+  const level = (g) => SEVERITIES.indexOf(g.severity);
+  const main = groups.filter((g) => g.severity !== 'info');
+  const info = groups.filter((g) => g.severity === 'info');
+  const total = (sev) => groups.filter((g) => g.severity === sev).reduce((n, g) => n + g.list.length, 0);
+  const urgent = total('critical') + total('high');
+  const dates = [...new Set(scans.map((s) => s.date))].sort();
+  const accepted = scans.flatMap((s) => s.accepted);
+  const items = scans.flatMap((s) => s.items.map((i) => ({ ...i, computer: s.name })));
+  const kinds = ['mcp-server', 'plugin', 'skill', 'hook', 'command', 'subagent', 'instructions'].filter((k) => items.some((i) => i.kind === k));
+
+  const headline = urgent
+    ? `${count(urgent, 'problem needs', 'problems need')} fixing now`
+    : main.length ? 'Nothing urgent, some things to tidy up' : 'No problems found';
+  const levels = SEVERITIES.filter((s) => s !== 'info' && total(s)).map((s) => `${total(s)} ${s}`).join(', ');
+  const scope = `Strayload read the settings of the AI coding agents on ${count(scans.length, 'computer')} and found ${count(items.length, 'thing')} they can load.${levels ? ` It reported ${levels}.` : ''}`;
+
+  const where = (f) => {
+    const name = itemName(f);
+    return `<li>${name ? `<b>${esc(name, 200)}</b> ` : ''}${esc(f.detail.replace(/^Found: /, ''))}<span class="at">${many ? `${esc(f.computer, 100)}, ` : ''}${esc(client(f.client), 60)}${f.source ? `, <code>${esc(shortPath(f.source), 300)}</code>` : ''}</span></li>`;
+  };
+  const problem = (g) => `<article class="p ${g.severity}">
+<h3><span class="lv">${g.severity}</span>${esc(g.title)}</h3>
+<p>${esc(WHY[g.rule])}</p>
+<ul>${g.list.map(where).join('')}</ul>
+<p class="fix"><b>Fix</b> ${esc(g.fix, 900)}</p>
+<p class="ref">Rule ${g.rule}, OWASP ${g.owasp}${OWASP[g.owasp] ? ` ${OWASP[g.owasp].toLowerCase()}` : ''}</p>
+</article>`;
+
+  const apps = [...new Map(items.map((i) => [`${i.computer}\0${i.client}`, i])).values()].sort((a, b) => a.computer.localeCompare(b.computer) || client(a.client).localeCompare(client(b.client)));
+  const table = (head, rows) => `<div class="wide"><table><thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.join('')}</tr>`).join('')}</tbody></table></div>`;
+  const inventory = table([...(many ? ['Computer'] : []), 'Agent', ...kinds.map((k) => plural(k, 2).replace(/^./, (c) => c.toUpperCase()))],
+    apps.map((a) => [...(many ? [`<td>${esc(a.computer, 100)}</td>`] : []), `<td>${esc(client(a.client), 60)}</td>`, ...kinds.map((k) => `<td class="n">${items.filter((i) => i.computer === a.computer && i.client === a.client && i.kind === k).length}</td>`)]));
+  const servers = new Map();
+  for (const i of items.filter((x) => x.kind === 'mcp-server')) {
+    const key = JSON.stringify([i.name, i.client, i.runs]);
+    servers.set(key, { ...i, on: [...(servers.get(key)?.on ?? []), i.computer] });
+  }
+  const serverTable = table(['MCP server', 'Agent', 'Runs or connects to', ...(many ? ['Computers'] : [])],
+    [...servers.values()].sort((a, b) => a.name.localeCompare(b.name)).map((i) => [`<td><b>${esc(shortName(i.name), 200)}</b></td>`, `<td>${esc(client(i.client), 60)}</td>`, `<td><code>${esc(i.runs, 300)}</code></td>`, ...(many ? [`<td>${esc([...new Set(i.on)].join(', '), 400)}</td>`] : [])]));
+  const areas = Object.keys(OWASP).map((id) => [id, main.filter((g) => g.owasp === id).reduce((n, g) => n + g.list.length, 0)]);
+
+  const todo = main.filter((g) => level(g) <= SEVERITIES.indexOf('medium')).slice(0, 5);
+  const unread = [
+    'Strayload reads settings and files. It does not watch agents while they work, and it does not test the network or your own product.',
+    'Text checks look for known patterns. They can miss a new trick, and they can flag something harmless.',
+    scans.every((s) => s.live) ? 'MCP servers were also asked for their tools. A server can show a clean list to a check like this.' : `MCP servers were not asked what tools they offer${scans.some((s) => s.live) ? ' on every computer' : ''}.`,
+    ...(scans.some((s) => s.cut) ? ['One or more projects were too large to search in full for instruction files.'] : []),
+    'This shows the state on the day of the scan. It is not a certificate.',
+  ];
+  const title = `AI agent security report${forWhom ? ` for ${forWhom}` : ''}`;
+
+  return `<!doctype html>
+${MARK}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${esc(title, 200)}</title>
+<style>${CSS}</style>
+</head>
+<body>
+<header>
+<h1>${esc(title, 200)}</h1>
+<p class="meta">${dates.length > 1 ? `Scanned from ${dates[0]} to ${dates.at(-1)}` : `Scanned on ${dates[0]}`}${by ? `. Prepared by ${esc(by, 120)}` : ''}</p>
+</header>
+<main>
+<section class="sum">
+<p class="head">${headline}</p>
+<p>${scope}</p>
+${todo.length ? `<h2>Do these first</h2>
+<ol>${todo.map((g) => `<li><b>${esc(g.title)}</b> ${count(g.list.length, 'place')}</li>`).join('')}</ol>` : ''}
+</section>
+${main.length ? `<section><h2>What we found</h2>${main.map(problem).join('\n')}</section>` : ''}
+${info.length ? `<section><h2>Good to know</h2><p>These are not problems by themselves.</p>${info.map(problem).join('\n')}</section>` : ''}
+${accepted.length ? `<section><h2>Accepted warnings</h2><p>Someone read these and decided they are fine. They are not counted above.</p><ul class="acc">${accepted.map((f) => `<li><b>${esc(f.title)}</b> ${esc(itemName(f) ?? f.source ?? '', 300)}<span class="at">${many ? `${esc(f.computer, 100)}, ` : ''}${f.severity}${f.acceptedOn ? `, accepted ${esc(f.acceptedOn, 10)}` : ''}${f.reason ? `: ${esc(f.reason, 400)}` : ', no reason given'}</span></li>`).join('')}</ul></section>` : ''}
+<section><h2>What the agents can load</h2>${items.length ? inventory : '<p>Nothing was found.</p>'}${servers.size ? serverTable : ''}</section>
+<section class="own"><h2>By OWASP area</h2><p>From the OWASP Top 10 for Agentic Applications (2026). The other areas cannot be seen in settings, so they were not checked.</p>${table(['Area', 'Problems found'], areas.map(([id, n]) => [`<td>${id} ${OWASP[id]}</td>`, `<td class="n">${n}</td>`]))}</section>
+<section><h2>What this does not cover</h2><ul>${unread.map((u) => `<li>${u}</li>`).join('')}</ul></section>
+</main>
+<footer>Made with Strayload ${VERSION}. Values that look like secrets are left out. This page still names files, tools and weak spots, so share it with care.</footer>
+</body>
+</html>
+`;
+}
+
+const CSS = `
+:root{--ink:#101114;--soft:#5a5f6a;--line:#d9dce2;--blue:#1d3bff;--red:#b3141d}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:56px 32px 72px;max-width:860px;font:16px/1.55 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--ink);background:#fff}
+h1{font-size:40px;line-height:1.1;letter-spacing:-.025em;margin:0 0 8px;font-weight:600;text-wrap:balance}
+h2{font-size:24px;line-height:1.2;letter-spacing:-.015em;margin:0 0 14px;font-weight:600}
+h3{font-size:18px;line-height:1.3;margin:0 0 6px;font-weight:600}
+p{margin:0 0 12px;max-width:68ch}
+section{margin-top:48px}
+.meta,.at,.ref,footer{color:var(--soft);font-size:14px}
+.sum{margin-top:32px;padding:28px 32px;background:var(--blue);color:#fff}
+.sum .head{font-size:30px;line-height:1.15;letter-spacing:-.02em;font-weight:600;margin-bottom:10px}
+.sum h2{font-size:17px;letter-spacing:0;margin:22px 0 6px}
+ol,ul{margin:0 0 12px;padding-left:20px}
+li{margin:5px 0;overflow-wrap:anywhere}
+.p{padding:20px 0 14px;border-top:1px solid var(--line)}
+.lv{display:inline-block;min-width:74px;font-weight:600;color:var(--soft)}
+.lv::first-letter{text-transform:uppercase}
+.critical .lv,.high .lv{color:var(--red)}
+.at{display:block}
+.fix{border-left:3px solid var(--blue);padding-left:12px}
+code{font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.wide{overflow-x:auto;margin-bottom:24px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:8px 14px 8px 0;border-bottom:1px solid var(--line)}
+th{font-weight:600}
+td.n{font-variant-numeric:tabular-nums}
+footer{margin-top:56px;padding-top:16px;border-top:1px solid var(--line)}
+@media(max-width:600px){body{padding:28px 18px 48px}h1{font-size:30px}.sum{padding:22px 20px;margin-inline:-18px}.sum .head{font-size:25px}}
+@page{margin:16mm}
+@media print{body{padding:0;max-width:none;font-size:11pt}.sum{-webkit-print-color-adjust:exact;print-color-adjust:exact}h2,h3,h2+p{break-after:avoid}.p,.fix,li,tr,.sum,.own{break-inside:avoid}.wide{overflow:visible}section{margin-top:32px}}
+`;

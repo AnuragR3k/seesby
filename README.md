@@ -88,6 +88,22 @@ scan says how many are hidden, `accept` alone lists them, and `accept --undo` br
 one back. Changes, unreadable files and live checks cannot be accepted, and
 `strayload check` does not use your list.
 
+## A report for someone else
+
+```bash
+npx strayload report --for "Example Co"
+```
+
+This writes `strayload-report.html`: what is wrong, why it matters, where, and how to
+fix it. It loads nothing from the internet, and printing it gives a PDF. For a team,
+each person runs `npx strayload scan --json --no-save > amy.json` and you combine the files:
+
+```bash
+npx strayload report amy.json bo.json --for "Example Co" --by "Your name"
+```
+
+A scan file and a report name your files, tools and weak spots. Share them with care.
+
 ## Check pull requests
 
 Anyone who can change a repository can change what its agents load: a new hook, a

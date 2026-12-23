@@ -1,8 +1,10 @@
 #!/usr/bin/env node
+import fs from 'node:fs';
 import os from 'node:os';
 import { scan, scanLive, defaultStatePath } from '../src/scan.js';
 import { approve } from '../src/drift.js';
 import { accept, canAccept, listAccepted, needsApprove } from '../src/accept.js';
+import { MARK, ReportError, computerNames, decode, readScan, reportHtml } from '../src/customer-report.js';
 import { check, blocking, CheckError } from '../src/check.js';
 import { checkJson, checkText } from '../src/check-report.js';
 import { toJson, toText } from '../src/report.js';
@@ -19,6 +21,7 @@ Usage:
   strayload approve [name...]
   strayload accept [<rule> [name...]]
   strayload check [--base <commit>]
+  strayload report [scan.json...] [--for <name>] [--by <name>]
   strayload rules
 
 Scans Claude Code, Claude Desktop, Codex, Cursor, Devin (Windsurf), Gemini CLI,
@@ -31,6 +34,9 @@ strayload approve accepts what the last scan showed, or only the items you name.
 strayload accept hides a warning you have read, such as: accept SL010 my-server.
 It comes back when what it is about changes. Without a rule it lists what you
 accepted. It does not hide changes: those need approve.
+
+strayload report writes a page you can print or hand to someone, from a new scan or
+from files made with scan --json, such as one per developer.
 
 strayload check compares two commits of the repository you are in, and shows what
 the change gives to agents and the problems it adds. It uses git, ignores your
@@ -56,6 +62,8 @@ Options:
                        "never", default: high)
   --base <commit>      check: compare with this commit or branch (default: main branch)
   --reason <text>      accept: why this is fine, for your own list
+  --for, --by <name>   report: who it is for, and who made it
+  --out <file>         report: where to write it (default: strayload-report.html)
   --undo               accept: show this warning again
   --no-color           Plain output
   --version            Print the version
@@ -79,16 +87,20 @@ function parseArgs(argv) {
     else if (a === '--no-save') o.noSave = true;
     else if (a === '--fail-on') o.failOn = argv[++i];
     else if (a === '--base') o.base = argv[++i];
-    else if (a === '--undo') o.undo = true;
+    else if (['--for', '--by', '--out'].includes(a)) {
+      o[a.slice(2)] = argv[++i];
+      if (!o[a.slice(2)]) throw new Error(`${a} needs a value`);
+    } else if (a === '--undo') o.undo = true;
     else if (a === '--reason') {
       o.reason = argv[++i];
       if (!o.reason) throw new Error('--reason needs a text');
     } else if (a === '--no-color') o.noColor = true;
     else if (!a.startsWith('-') && !o.cmd) o.cmd = a;
-    else if (!a.startsWith('-') && ['approve', 'accept'].includes(o.cmd)) o.names.push(a);
+    else if (!a.startsWith('-') && ['approve', 'accept', 'report'].includes(o.cmd)) o.names.push(a);
     else throw new Error(`Unknown option: ${a}`);
   }
   if ((o.undo || o.reason) && o.cmd !== 'accept') throw new Error('--undo and --reason only work with accept');
+  if ((o.for || o.by || o.out) && o.cmd !== 'report') throw new Error('--for, --by and --out only work with report');
   if (o.undo && !o.names.length) throw new Error('--undo needs a rule, such as: accept --undo SL010 my-server');
   for (const k of ['min', 'failOn']) {
     if (k === 'failOn' && o[k] === 'never' && o.cmd === 'check') continue;
@@ -142,6 +154,35 @@ function runAccept({ names: [id, ...names], undo, reason }) {
   return 0;
 }
 
+async function runReport(o) {
+  const out = o.out ?? 'strayload-report.html';
+  try {
+    const names = computerNames(o.names);
+    const scans = o.names.map((f, i) => {
+      let buf;
+      try {
+        buf = fs.readFileSync(f);
+      } catch {
+        throw new ReportError(`Cannot read ${cleanName(f, 400)}.`);
+      }
+      return readScan(decode(buf), names[i]);
+    });
+    if (!scans.length) {
+      const opts = { projects: o.projects, allProjects: !o.onlyCwd, saveState: false, liveNet: o.liveNet };
+      scans.push(readScan(toJson(o.live ? await scanLive(opts) : scan(opts)), 'This computer'));
+    }
+    // Only a report made earlier is replaced, never another file.
+    if (fs.existsSync(out) && !(fs.statSync(out).isFile() && fs.readFileSync(out, 'utf8').slice(0, 200).includes(MARK))) throw new ReportError(`${cleanName(out, 400)} exists and is not a Strayload report. Choose another name with --out.`);
+    fs.writeFileSync(out, reportHtml(scans, { forWhom: o.for, by: o.by }), { mode: 0o600 });
+    process.stdout.write(`Wrote ${cleanName(out, 400)} from ${scans.length} ${scans.length === 1 ? 'scan' : 'scans'}. Open it in a browser. To get a PDF, print it.\n`);
+    return 0;
+  } catch (e) {
+    if (!(e instanceof ReportError) && !e.code) throw e;
+    process.stderr.write(e.message + '\n');
+    return 1;
+  }
+}
+
 function runCheck(o) {
   const failOn = o.failOn ?? 'high';
   try {
@@ -178,6 +219,7 @@ async function main() {
   }
   if (o.cmd === 'approve') return runApprove(o.names);
   if (o.cmd === 'accept') return runAccept(o);
+  if (o.cmd === 'report') return runReport(o);
   if (o.cmd === 'check') return runCheck(o);
   if (o.cmd !== 'scan') {
     process.stderr.write(`Unknown command: ${o.cmd}\n\n${HELP}`);

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `strayload report` writes a page you can print or hand to someone, from a new scan or
+  from saved scans of several computers.
 - The script a local MCP server runs, such as `node server.js`, is now watched for
   changes and checked for risky lines. Before, only its command was. `strayload check`
   does this for pull requests too.
