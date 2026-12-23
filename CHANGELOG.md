@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Covers VS Code beyond its servers: prompt files, agents, instructions, hooks,
   agent plugins, profiles, folders named in settings, and extensions that give
