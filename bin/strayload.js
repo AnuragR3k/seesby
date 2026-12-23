@@ -2,6 +2,8 @@
 import os from 'node:os';
 import { scan, scanLive, defaultStatePath } from '../src/scan.js';
 import { approve } from '../src/drift.js';
+import { check, blocking, CheckError } from '../src/check.js';
+import { checkJson, checkText } from '../src/check-report.js';
 import { toJson, toText } from '../src/report.js';
 import { VERSION, cleanName, shortName } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
@@ -14,6 +16,7 @@ const HELP = `strayload — see every tool your AI coding agents can load
 Usage:
   strayload scan [options]
   strayload approve [name...]
+  strayload check [--base <commit>]
   strayload rules
 
 Scans Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI, GitHub Copilot,
@@ -22,6 +25,10 @@ no servers started, nothing sent.
 
 Anything new, changed or removed is reported on every scan until you approve it.
 strayload approve accepts what the last scan showed, or only the items you name.
+
+strayload check compares two commits of the repository you are in, and shows what
+the change gives to agents and the problems it adds. It uses git, ignores your
+own settings, and exits 2 on a high or critical problem. For pull requests.
 
 Live check (off by default):
   --live               Ask each MCP server for its tools and report changes since
@@ -39,7 +46,9 @@ Options:
   --project <dir>      Also scan this project folder (repeatable)
   --only-cwd           Scan only the current folder, not every project the agents remember
   --no-save            Do not save this scan
-  --fail-on <severity> Exit 2 if any finding is at or above this severity (for CI)
+  --fail-on <severity> Exit 2 if any finding is at or above this severity (check: also
+                       "never", default: high)
+  --base <commit>      check: compare with this commit or branch (default: main branch)
   --no-color           Plain output
   --version            Print the version
   -h, --help           Show this help
@@ -61,12 +70,14 @@ function parseArgs(argv) {
     else if (a === '--only-cwd') o.onlyCwd = true;
     else if (a === '--no-save') o.noSave = true;
     else if (a === '--fail-on') o.failOn = argv[++i];
+    else if (a === '--base') o.base = argv[++i];
     else if (a === '--no-color') o.noColor = true;
     else if (!a.startsWith('-') && !o.cmd) o.cmd = a;
     else if (!a.startsWith('-') && o.cmd === 'approve') o.names.push(a);
     else throw new Error(`Unknown option: ${a}`);
   }
   for (const k of ['min', 'failOn']) {
+    if (k === 'failOn' && o[k] === 'never' && o.cmd === 'check') continue;
     if (o[k] && !SEVERITIES.includes(o[k])) throw new Error(`--${k === 'min' ? 'min' : 'fail-on'} must be one of ${SEVERITIES.join(', ')}`);
   }
   return o;
@@ -90,6 +101,20 @@ function runApprove(names) {
   return 0;
 }
 
+function runCheck(o) {
+  const failOn = o.failOn ?? 'high';
+  try {
+    const r = check({ base: o.base });
+    const color = !o.noColor && process.stdout.isTTY && !process.env.NO_COLOR;
+    process.stdout.write((o.json ? checkJson(r, failOn) : checkText(r, { failOn, color, minSeverity: o.min, width: Math.min(110, Math.max(60, process.stdout.columns || 100)) })) + '\n');
+    return blocking(r, failOn).length ? 2 : 0;
+  } catch (e) {
+    if (!(e instanceof CheckError)) throw e;
+    process.stderr.write(e.message + '\n');
+    return 1;
+  }
+}
+
 async function main() {
   let o;
   try {
@@ -111,6 +136,7 @@ async function main() {
     return 0;
   }
   if (o.cmd === 'approve') return runApprove(o.names);
+  if (o.cmd === 'check') return runCheck(o);
   if (o.cmd !== 'scan') {
     process.stderr.write(`Unknown command: ${o.cmd}\n\n${HELP}`);
     return 1;

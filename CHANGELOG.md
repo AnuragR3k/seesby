@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- New `strayload check`: compares two commits and shows what a change gives to
+  agents, and only the problems it adds.
+- New GitHub Action that runs this check on pull requests.
+
 ## 0.3.0
 
 - Covers VS Code beyond its servers: prompt files, agents, instructions, hooks,

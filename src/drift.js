@@ -135,7 +135,7 @@ export function approve(file, names = [], now = new Date()) {
   return { approved, unknown, unclear };
 }
 
-function changedFiles(a = {}, b = {}) {
+export function changedFiles(a = {}, b = {}) {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((f) => a[f] !== b[f]);
 }
 

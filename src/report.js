@@ -44,7 +44,7 @@ const ICON = { critical: '✖', high: '▲', medium: '●', low: '○', info: '�
 const COLOR = { critical: '\x1b[1;31m', high: '\x1b[31m', medium: '\x1b[33m', low: '\x1b[36m', info: '\x1b[2m' };
 
 const ORDER = ['critical', 'high', 'medium', 'low', 'info'];
-const CLIENTS = { 'claude-code': 'Claude Code', 'claude-desktop': 'Claude Desktop', codex: 'Codex', copilot: 'GitHub Copilot', cursor: 'Cursor', gemini: 'Gemini CLI', shared: 'Shared', vscode: 'VS Code', windsurf: 'Windsurf' };
+export const CLIENTS = { 'claude-code': 'Claude Code', 'claude-desktop': 'Claude Desktop', codex: 'Codex', copilot: 'GitHub Copilot', cursor: 'Cursor', gemini: 'Gemini CLI', shared: 'Shared', vscode: 'VS Code', windsurf: 'Windsurf' };
 // Signs that someone is attacking come before settings that make it easier.
 const URGENT = ['SL063', 'SL042', 'SL022', 'SL021', 'SL040', 'SL013'];
 const SHOWN = 5; // items listed for one rule below high, unless --verbose
@@ -66,7 +66,7 @@ function wrap(text, indent, width) {
 }
 
 /** Findings grouped by rule, worst first: [{ rule, severity, title, fix, list }]. */
-function groupByRule(findings) {
+export function groupByRule(findings) {
   const groups = new Map();
   for (const f of findings) {
     if (!groups.has(f.rule)) groups.set(f.rule, { rule: f.rule, severity: f.severity, title: f.title, fix: f.fix, owasp: f.owasp, list: [] });
@@ -78,11 +78,36 @@ function groupByRule(findings) {
 
 const itemName = (f) => (f.item ? clean(shortName(f.item.slice(f.item.indexOf(':') + 1))) : null);
 
+/** Each group with its files and items: { lines, hidden: findings below minSeverity }. */
+export function findingLines(groups, { color, home: h = null, minSeverity = 'low', verbose, width }) {
+  const c = (sev, s) => (color ? COLOR[sev] + s + '\x1b[0m' : s);
+  const bold = (s) => (color ? '\x1b[1m' + s + '\x1b[0m' : s);
+  const lines = [];
+  const say = (text, indent) => lines.push(...wrap(text, indent, width));
+  const shown = groups.filter((g) => ORDER.indexOf(g.severity) <= ORDER.indexOf(minSeverity));
+  for (const g of shown) {
+    lines.push(`  ${c(g.severity, ICON[g.severity] + ' ' + g.severity.toUpperCase())} ${g.rule} ${bold(g.title)}`);
+    const all = verbose || ORDER.indexOf(g.severity) <= ORDER.indexOf('high');
+    const list = all ? g.list : g.list.slice(0, SHOWN);
+    let file = null;
+    for (const f of list) {
+      const at = `${clientName(f.client)}${f.source ? `: ${clean(tilde(f.source, h))}` : ''}`;
+      if (at !== file) lines.push(`      ${at}`);
+      file = at;
+      say(clean(`${f.item ? `${itemName(f)}: ` : ''}${f.item ? f.detail.replace(/^Found: /, '') : f.detail}`), '        ');
+    }
+    const more = g.list.length - list.length;
+    if (more) lines.push(`      ${more} more like this. Add --verbose to list them.`);
+    say(`Fix: ${g.fix} (OWASP ${g.owasp})`, '      ');
+    lines.push('');
+  }
+  return { lines, hidden: groups.filter((g) => !shown.includes(g)).reduce((n, g) => n + g.list.length, 0) };
+}
+
 export function toText(result, { color = false, minSeverity = 'low', verbose = false, command = 'strayload', width = 100 } = {}) {
   const c = (sev, s) => (color ? COLOR[sev] + s + '\x1b[0m' : s);
   const bold = (s) => (color ? '\x1b[1m' + s + '\x1b[0m' : s);
   const h = result.home;
-  const minIdx = ORDER.indexOf(minSeverity);
   const lines = [];
   const say = (text, indent) => lines.push(...wrap(text, indent, width));
   const head = (title, text) => {
@@ -160,27 +185,10 @@ export function toText(result, { color = false, minSeverity = 'low', verbose = f
 
   // Findings: each problem once, then the files and items it applies to.
   lines.push(bold('Findings'));
-  const shown = groups.filter((g) => ORDER.indexOf(g.severity) <= minIdx);
-  if (!shown.length) lines.push('  No issues at this level.', '');
-  for (const g of shown) {
-    lines.push(`  ${c(g.severity, ICON[g.severity] + ' ' + g.severity.toUpperCase())} ${g.rule} ${bold(g.title)}`);
-    const all = verbose || ORDER.indexOf(g.severity) <= ORDER.indexOf('high');
-    const list = all ? g.list : g.list.slice(0, SHOWN);
-    let file = null;
-    for (const f of list) {
-      const at = `${clientName(f.client)}${f.source ? `: ${clean(tilde(f.source, h))}` : ''}`;
-      if (at !== file) lines.push(`      ${at}`);
-      file = at;
-      say(clean(`${f.item ? `${itemName(f)}: ` : ''}${f.item ? f.detail.replace(/^Found: /, '') : f.detail}`), '        ');
-    }
-    const more = g.list.length - list.length;
-    if (more) lines.push(`      ${more} more like this. Add --verbose to list them.`);
-    say(`Fix: ${g.fix} (OWASP ${g.owasp})`, '      ');
-    lines.push('');
-  }
-
-  const hidden = groups.filter((g) => !shown.includes(g)).reduce((n, g) => n + g.list.length, 0);
-  if (hidden) lines.push(`${hidden} below "${minSeverity}" not shown. Add --all to see ${hidden === 1 ? 'it' : 'them'}.`);
+  const problems = findingLines(groups, { color, home: h, minSeverity, verbose, width });
+  if (!problems.lines.length) lines.push('  No issues at this level.', '');
+  lines.push(...problems.lines);
+  if (problems.hidden) lines.push(`${problems.hidden} below "${minSeverity}" not shown. Add --all to see ${problems.hidden === 1 ? 'it' : 'them'}.`);
   const files = result.sources.length;
   const dirs = result.projects.length;
   say(`Scanned ${files} config ${files === 1 ? 'file' : 'files'} and ${dirs} project ${dirs === 1 ? 'folder' : 'folders'}. ${footer(result.live)}`, '');
@@ -198,7 +206,7 @@ function footer(live) {
   ].filter(Boolean).join(' ');
 }
 
-function plural(kind, n) {
+export function plural(kind, n) {
   const names = { 'mcp-server': 'MCP server', skill: 'skill', command: 'command', subagent: 'subagent', plugin: 'plugin', hook: 'hook', instructions: 'instruction file' };
   const base = names[kind] ?? kind;
   return n === 1 ? base : base + 's';

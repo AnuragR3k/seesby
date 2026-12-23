@@ -69,6 +69,45 @@ such as `approve release-notes`. A change made after that scan is not accepted;
 it shows up in the next one. Approving a change does not hide other findings
 about the same item.
 
+## Check pull requests
+
+Anyone who can change a repository can change what its agents load: a new hook, a
+new MCP server, or an edit to a script a hook already runs. This GitHub Action shows
+that on each pull request:
+
+```yaml
+name: agents
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  strayload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: AnuragR3k/strayload@v0.4.0
+```
+
+The run's summary page lists every server, skill, hook, plugin and instruction file
+that is new, changed or removed. Only problems the pull request adds are reported,
+and a high or critical one fails the run. Set `fail-on` to another level, or to
+`never`. The Action downloads nothing, needs no token and runs nothing from the
+pull request.
+
+A pull request can also edit the workflow itself. To stop that, protect
+`.github/workflows/` with code owners.
+
+On your own computer, compare your branch with main before you push:
+
+```bash
+npx strayload check
+```
+
+It looks at commits, so commit first. `--base <commit>` compares with something else.
+
 ## Options
 
 - `--verbose` lists every item and every place a problem was found
@@ -152,7 +191,9 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 
 ## Safety
 
-- Without `--live` it only reads files: no servers started, no network requests.
+- Without `--live` a scan only reads files: no servers started, no network requests.
+- `check` starts `git` to read the two commits into a temporary folder, which it
+  deletes afterwards.
 - It never runs a skill or calls an MCP tool.
 - Detected secrets are redacted. Detection is pattern-based, so check `--json`
   output before sharing it.
@@ -183,6 +224,10 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 - Anything that can write to your home folder, agents included, can run `approve`
   or edit the baseline.
 - Text rules are pattern matches: they miss things and raise false alarms.
+
+- `check` looks at agent files in the places agents load them from. In a repository
+  that publishes plugins or skills for others, those are not checked. Neither are
+  submodules.
 
 ## Remove it
 
