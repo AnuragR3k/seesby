@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - `strayload check` and the GitHub Action also cover plugins and skills a repository
   publishes for others, including marketplace files that point somewhere new.

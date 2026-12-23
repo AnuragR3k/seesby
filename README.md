@@ -88,7 +88,7 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: AnuragR3k/strayload@v0.4.0
+      - uses: AnuragR3k/strayload@v0.5.0
 ```
 
 The run's summary page lists every server, skill, hook, plugin and instruction file
