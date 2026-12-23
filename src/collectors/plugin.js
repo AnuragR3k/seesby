@@ -2,7 +2,7 @@ import path from 'node:path';
 import { readJson, isDir, exists } from '../util.js';
 import { mcpServerItems, skillItems, skillItem, markdownItems, hookItems } from '../inventory.js';
 
-const list = (v) => (Array.isArray(v) ? v : [v]).filter((x) => typeof x === 'string');
+const list = (v) => (Array.isArray(v) ? v : Array.isArray(v?.paths) ? v.paths : [v]).filter((x) => typeof x === 'string');
 
 /** A path a manifest names, or null when it points outside the plugin. */
 export function inside(root, rel, p = path) {
@@ -23,11 +23,12 @@ export function expand(v, vars) {
  * layout: { hookFiles, mcpFiles, dirs: also follow folder names in the manifest,
  * manifestFirst: a hook entry in the manifest replaces the usual file, and a server
  * entry wins over one of the same name in the usual files,
+ * both: folder names in the manifest add to the usual ones instead of replacing them,
  * commands, rules: usual folders, agentExt, commandExt, ruleExt, vars, mapHooks, mapServer, cwd }
  */
 export function addPluginContents(out, root, plugin, ctx, manifest, manifestFile, layout) {
   const prefix = `${plugin}/`;
-  const dirs = (key, fallback) => (layout.dirs && manifest?.[key] ? list(manifest[key]) : fallback).map((d) => inside(root, d)).filter(Boolean);
+  const dirs = (key, fallback) => (layout.dirs && manifest?.[key] ? [...new Set([...(layout.both && !manifest[key].exclusive ? fallback : []), ...list(manifest[key])])] : fallback).map((d) => inside(root, d)).filter(Boolean);
 
   const skills = dirs('skills', ['skills']);
   for (const d of skills) out.items.push(...skillItems(d, ctx, prefix));

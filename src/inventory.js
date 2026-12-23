@@ -128,8 +128,8 @@ export function hookItems(hooks, ctx, namePrefix = '') {
         if (!h || typeof h !== 'object') return;
         const command = typeof h.command === 'string' ? h.command : null;
         const details = { event, matcher: g?.matcher ?? null, type: h.type ?? 'command', command, url: h.url ?? null, ...(['copilot', 'cursor'].includes(ctx.client) && h.prompt ? { prompt: String(h.prompt) } : {}) };
-        // Copilot hooks may start in a folder of their own, relative to the project.
-        const cwd = ctx.client === 'copilot' && ctx.project && typeof h.cwd === 'string' ? path.resolve(ctx.project, h.cwd) : ctx.cwd;
+        // Copilot and VS Code hooks may start in a folder of their own, relative to the project.
+        const cwd = ['copilot', 'vscode'].includes(ctx.client) && ctx.project && typeof h.cwd === 'string' ? path.resolve(ctx.project, h.cwd) : ctx.cwd;
         const scripts = command ? commandScripts(command, { ...ctx, cwd }) : [];
         const files = Object.fromEntries(scripts.map((s) => [s.path, s.hash]));
         items.push(makeItem({ ...ctx, kind: 'hook', name: `${namePrefix}${event}#${gi}.${hi}`, hashInput: details, files, details: { ...details, scripts } }));

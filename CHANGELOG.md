@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Covers VS Code beyond its servers: prompt files, agents, instructions, hooks,
+  agent plugins, profiles, folders named in settings, and extensions that give
+  agents tools or text. Also reads VS Code Insiders and VSCodium.
+- Flags VS Code settings that approve every tool, broad terminal rules, sandbox
+  folders that cover your home folder, workspace trust switched off and redirected
+  Copilot traffic.
+- New rule SL017: the agent can open any website without asking.
+- Scans the folders and workspaces you have opened in VS Code.
+
 ## 0.2.0
 
 - Covers Cursor fully: skills, plugins, hooks, commands, subagents, worktree setup

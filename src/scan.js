@@ -3,7 +3,8 @@ import path from 'node:path';
 import { collectClaudeCode, claudeProjects } from './collectors/claude-code.js';
 import { collectCodex, codexProjects } from './collectors/codex.js';
 import { collectMcpJson } from './collectors/mcp-json.js';
-import { collectCursor, cursorProjects } from './collectors/cursor.js';
+import { collectCursor } from './collectors/cursor.js';
+import { collectVscode, editorProjects, vscodeProjects } from './collectors/vscode.js';
 import { collectGemini, geminiProjects } from './collectors/gemini.js';
 import { collectCopilot, copilotProjects, collectShared } from './collectors/copilot.js';
 import { findFolders } from './instructions.js';
@@ -56,19 +57,26 @@ function collect(opts) {
     for (const p of geminiProjects(geminiHome ?? home)) projectSet.add(path.resolve(p));
     for (const p of copilotProjects(home, copilotHome)) projectSet.add(path.resolve(p));
   }
-  const seen = new Set(projectSet);
-  if (opts.allProjects !== false) for (const p of cursorProjects(home, platform, env)) projectSet.add(path.resolve(p));
-  const viaCursor = [...projectSet].filter((p) => !seen.has(p));
+  // Older versions did not look in folders only an editor knows. See drift.js.
+  const via = new Map();
+  if (opts.allProjects !== false) {
+    const editors = { cursor: editorProjects('Cursor', { home, platform, env }), vscode: vscodeProjects({ home, platform, env }) };
+    for (const [track, found] of Object.entries(editors)) {
+      for (const p of found.map((f) => path.resolve(f))) {
+        if (!projectSet.has(p)) via.set(p, track);
+        projectSet.add(p);
+      }
+    }
+  }
   projectSet.delete(path.resolve(home)); // home is user scope, not a project
   const projects = [...projectSet].sort();
 
   const { folders, cut } = findFolders(projects);
-  const ctx = { home, folders, projects, platform, env, codexHome, geminiHome, copilotHome, cursorConfig };
-  const parts = [collectClaudeCode(ctx), collectCodex(ctx), collectGemini(ctx), collectCopilot(ctx), collectCursor(ctx), collectMcpJson(ctx), collectShared(ctx)];
+  const ctx = { home, folders, projects, platform, env, codexHome, geminiHome, copilotHome, cursorConfig, allProjects: opts.allProjects };
+  const parts = [collectClaudeCode(ctx), collectCodex(ctx), collectGemini(ctx), collectCopilot(ctx), collectCursor(ctx), collectVscode(ctx), collectMcpJson(ctx), collectShared(ctx)];
 
   const items = dedupe(parts.flatMap((p) => p.items));
-  // 0.1.0 did not look in folders only Cursor knows. See drift.js.
-  for (const it of items) if (viaCursor.some((p) => it.project === p || it.project?.startsWith(p + path.sep))) it.track = 'cursor';
+  for (const it of items) for (const [p, track] of via) if (it.project === p || it.project?.startsWith(p + path.sep)) it.track = track;
   return { home, env, projects, cut, parts, items };
 }
 

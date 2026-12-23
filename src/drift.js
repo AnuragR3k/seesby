@@ -7,7 +7,7 @@ const VERSION = 1;
 // What a saved state knows about. Older states lack some, and a file we did not
 // look at last time is not a change.
 const NEW_CLIENTS = ['gemini', 'copilot', 'shared'];
-const TRACKS = ['instructions', 'hook-scripts', 'big-skills', 'linked-files', 'cursor', ...NEW_CLIENTS];
+const TRACKS = ['instructions', 'hook-scripts', 'big-skills', 'linked-files', 'cursor', 'vscode', ...NEW_CLIENTS];
 
 export function loadState(file) {
   try {

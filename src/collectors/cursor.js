@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { readJson, isDir, listDir, exists } from '../util.js';
+import { readJson, isDir, listDir, exists, coversHome } from '../util.js';
 import { mcpServerItems, skillItems, markdownItems, instructionItems, hookItems, makeItem } from '../inventory.js';
 import { above } from '../instructions.js';
 import { addPluginContents } from './plugin.js';
@@ -12,23 +11,6 @@ const MANIFESTS = ['.cursor-plugin/plugin.json', '.claude-plugin/plugin.json', '
 const PARTS = ['skills', 'agents', 'commands', 'rules', 'hooks', 'SKILL.md', '.mcp.json', 'mcp.json'];
 const object = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const strings = (v) => (Array.isArray(v) ? v : []).filter((x) => typeof x === 'string');
-
-/** Folders opened in Cursor. Like VS Code, it keeps one small file per folder. */
-export function cursorProjects(home, platform, env = {}) {
-  const base = platform === 'darwin' ? path.join(home, 'Library', 'Application Support')
-    : platform === 'win32' ? env.APPDATA ?? path.join(home, 'AppData', 'Roaming')
-      : env.XDG_CONFIG_HOME ?? path.join(home, '.config');
-  const dir = path.join(base, 'Cursor', 'User', 'workspaceStorage');
-  return listDir(dir).flatMap((e) => {
-    const url = object(readJson(path.join(dir, e.name, 'workspace.json'))).folder;
-    try {
-      const folder = fileURLToPath(url); // throws for folders on another machine
-      return isDir(folder) ? [folder] : [];
-    } catch {
-      return [];
-    }
-  });
-}
 
 /**
  * Cursor also reads AGENTS.md, .agents/skills, and the hooks, skills and
@@ -161,10 +143,7 @@ function addSandbox(out, file, ctx, own = {}) {
   const cfg = load(out, file, ctx);
   if (!cfg) return {};
   const net = object(cfg.networkPolicy).default;
-  const wide = strings(cfg.additionalReadwritePaths).filter((p) => {
-    const full = p.replace(/^~(?=$|[\\/])/, () => out.home);
-    return path.isAbsolute(full) && (out.home + path.sep).startsWith(path.resolve(full).replace(/[\\/]$/, '') + path.sep);
-  });
+  const wide = strings(cfg.additionalReadwritePaths).filter((p) => coversHome(p, out.home));
   // Cursor ignores a project that asks for no sandbox.
   out.settings.push({ ...ctx, source: file, data: { sandbox: ctx.scope === 'user' ? cfg.type : null, openNet: net === 'allow' && object(own.networkPolicy).default !== 'deny' ? 'networkPolicy.default is "allow"' : null, wide } });
   return cfg;

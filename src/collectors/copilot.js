@@ -113,13 +113,13 @@ function addHookDir(out, dir, ctx) {
   }
 }
 
-/** Copilot hooks can hold one command per system, or a program with arguments. */
-function hookMap(hooks) {
+/** Copilot and VS Code hooks can hold one command per system, or a program with arguments. */
+export function hookMap(hooks) {
   return Object.fromEntries(Object.entries(object(hooks)).filter(([, l]) => Array.isArray(l)).map(([event, l]) => [event, l.map((h) => {
     if (!h || typeof h !== 'object') return { hooks: [] };
     if (Array.isArray(h.hooks)) return h; // Claude Code layout, which Copilot also accepts
     const exec = typeof h.exec === 'string' ? [h.exec, ...strings(h.args)].join(' ') : null;
-    const commands = [...new Set([h.bash, h.powershell, h.command, exec].filter((c) => typeof c === 'string' && c))];
+    const commands = [...new Set([h.bash, h.powershell, h.command, h.windows, h.linux, h.osx, exec].filter((c) => typeof c === 'string' && c))];
     return { matcher: h.matcher, hooks: commands.length ? commands.map((command) => ({ ...h, command })) : [h] };
   })]));
 }
@@ -163,22 +163,34 @@ function addPlugins(out, base, ctx, enabled, installed) {
     for (const e of listDir(path.join(base, market.name))) {
       const root = path.join(base, market.name, e.name);
       if (!isDir(root)) continue;
-      const manifestFile = MANIFESTS.map((f) => path.join(root, f)).find(exists);
-      if (!manifestFile) continue;
-      const manifest = load(out, manifestFile, ctx) ?? {};
-      const name = `${typeof manifest.name === 'string' ? manifest.name : e.name}@${market.name}`;
+      if (!MANIFESTS.some((f) => exists(path.join(root, f)))) continue;
       // Plugins installed directly are switched off in config.json instead.
-      const on = (enabled[name] ?? installed.find((p) => p?.cache_path === root)?.enabled) !== false;
-      const details = { version: manifest.version ?? null, installPath: root, enabled: on };
-      out.items.push(makeItem({ ...ctx, kind: 'plugin', name, source: manifestFile, hashInput: details, details }));
-      addPluginContents(out, root, name, ctx, manifest, manifestFile, {
-        dirs: true, cwd: true, agentExt: AGENT, mapHooks: hookMap,
-        hookFiles: ['hooks.json', 'hooks/hooks.json', 'com.github.copilot/hooks/hooks.json'],
-        mcpFiles: ['.mcp.json', '.github/mcp.json', 'mcp.json'],
-        vars: { PLUGIN_ROOT: root, COPILOT_PLUGIN_ROOT: root, CLAUDE_PLUGIN_ROOT: root },
-        mapServer: (s) => (on || !s || typeof s !== 'object' ? s : { ...s, disabled: true }),
-      });
-      out.items.push(...markdownItems(path.join(root, 'com.github.copilot', 'agents'), 'subagent', ctx, `${name}/`, AGENT));
+      addPlugin(out, root, `${pluginName(root) ?? e.name}@${market.name}`, ctx, (n) => (enabled[n] ?? installed.find((p) => p?.cache_path === root)?.enabled) !== false);
     }
   }
+}
+
+const manifestOf = (root) => MANIFESTS.map((f) => path.join(root, f)).find(exists);
+
+function pluginName(root) {
+  const { name } = object(readJson(manifestOf(root)));
+  return typeof name === 'string' ? name : null;
+}
+
+/** One plugin and all it holds. VS Code takes the same formats, and does without a manifest. */
+export function addPlugin(out, root, name, ctx, enabled = true, layout = {}) {
+  const manifestFile = manifestOf(root) ?? root;
+  const manifest = (manifestFile !== root && load(out, manifestFile, ctx)) || {};
+  const on = typeof enabled === 'function' ? enabled(name) : enabled;
+  const details = { version: manifest.version ?? null, installPath: root, enabled: on };
+  out.items.push(makeItem({ ...ctx, kind: 'plugin', name, source: manifestFile, hashInput: details, details }));
+  addPluginContents(out, root, name, ctx, manifest, manifestFile, {
+    dirs: true, cwd: true, agentExt: AGENT, mapHooks: hookMap,
+    hookFiles: ['hooks.json', 'hooks/hooks.json', 'com.github.copilot/hooks/hooks.json'],
+    mcpFiles: ['.mcp.json', '.github/mcp.json', 'mcp.json'],
+    vars: { PLUGIN_ROOT: root, COPILOT_PLUGIN_ROOT: root, CLAUDE_PLUGIN_ROOT: root },
+    mapServer: (s) => (on || !s || typeof s !== 'object' ? s : { ...s, disabled: true }),
+    ...layout,
+  });
+  out.items.push(...markdownItems(path.join(root, 'com.github.copilot', 'agents'), 'subagent', ctx, `${name}/`, AGENT));
 }

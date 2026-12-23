@@ -112,7 +112,8 @@ off by default because it has to start or contact your servers.
 | Gemini CLI | yes | yes | extensions | yes | `GEMINI.md` or your own file names | yes |
 | GitHub Copilot CLI | yes | yes | plugins, extensions | yes | `.github/copilot-instructions.md`, `.github/instructions/` | yes |
 | Cursor | yes | yes | yes | yes | `.cursor/rules/`, `.cursorrules` | from its files |
-| Claude Desktop, VS Code, Windsurf | yes | no | no | no | no | no |
+| VS Code | yes | yes | plugins, extensions | yes | `.github/instructions/`, your own folders | yes |
+| Claude Desktop, Windsurf | yes | no | no | no | no | no |
 
 Copilot also reads `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and
 `.claude/`. Those are listed once, under the agent they are named after. Skills in
@@ -123,6 +124,13 @@ are listed under those agents. For Cursor, Strayload checks `permissions.json`,
 `sandbox.json` and the command line settings. It can't see choices made in the
 Cursor app itself, such as "Run Everything" mode or switching a plugin off, or
 rules kept in your Cursor account.
+
+VS Code covers profiles, Insiders and VSCodium, prompt files, agents, the extra
+folders your settings name, and extensions that give agents tools or text. It also
+reads the files of Copilot, Claude Code and `.agents/skills`, which are listed
+there. Strayload can't see choices kept inside the app, such as a plugin switched
+off for one workspace or an approval you clicked. This part follows VS Code's docs
+and source code; it has not been compared with the running app yet.
 
 Instruction files are also found in subfolders and in the folders above a
 project, wherever the agent would read them. Files pulled in with `@path` links

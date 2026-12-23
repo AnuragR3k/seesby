@@ -12,6 +12,12 @@ export function readText(file) {
   }
 }
 
+/** Whether a folder is the home folder or holds it. */
+export function coversHome(p, home) {
+  const full = p.replace(/^~(?=$|[\\/])/, () => home);
+  return path.isAbsolute(full) && (home + path.sep).startsWith(path.resolve(full).replace(/[\\/]$/, '') + path.sep);
+}
+
 /** Reads JSON, tolerating // comments and trailing commas (VS Code style). */
 export function readJson(file) {
   const text = readText(file);
