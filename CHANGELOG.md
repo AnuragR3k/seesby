@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Covers Cursor fully: skills, plugins, hooks, commands, subagents, worktree setup
   commands and risky settings, on top of servers and project rules.
