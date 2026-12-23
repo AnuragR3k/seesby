@@ -322,6 +322,7 @@ export function checkItem(item) {
     out.push(...textFindings(item, [...(d.prompt ? [{ path: null, text: d.prompt, type: 'main' }] : []), ...(d.scripts ?? []).map((f) => ({ ...f, type: 'script' }))], 'SL022'));
   }
 
+  if (d.beside) out.push(...textFindings(item, d.beside.map((f) => ({ ...f, type: 'script' })), 'SL040'));
   if (['skill', 'command', 'subagent', 'instructions'].includes(item.kind)) {
     out.push(...textFindings(item, [{ path: null, text: d.text ?? '', type: 'main' }, ...(d.files ?? [])], 'SL040'));
   }

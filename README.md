@@ -97,6 +97,11 @@ and a high or critical one fails the run. Set `fail-on` to another level, or to
 `never`. The Action downloads nothing, needs no token and runs nothing from the
 pull request.
 
+If the repository publishes plugins or skills for others, those are checked too: each
+plugin's servers, hooks, skills, commands and agents, the scripts in the folders its
+hooks and servers start from, and where a marketplace file sends people for a plugin
+kept elsewhere. They are listed as "Published".
+
 A pull request can also edit the workflow itself. To stop that, protect
 `.github/workflows/` with code owners.
 
@@ -224,10 +229,9 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 - Anything that can write to your home folder, agents included, can run `approve`
   or edit the baseline.
 - Text rules are pattern matches: they miss things and raise false alarms.
-
-- `check` looks at agent files in the places agents load them from. In a repository
-  that publishes plugins or skills for others, those are not checked. Neither are
-  submodules.
+- `check` does not look inside submodules, or download plugins a marketplace file
+  takes from another repository. In a published plugin it follows scripts in the
+  folders its hooks and servers start from, not everything they might load.
 
 ## Remove it
 

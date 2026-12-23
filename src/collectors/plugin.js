@@ -1,6 +1,6 @@
 import path from 'node:path';
-import { readJson, isDir, exists } from '../util.js';
-import { mcpServerItems, skillItems, skillItem, markdownItems, hookItems } from '../inventory.js';
+import { readJson, readText, isDir, exists, sha256 } from '../util.js';
+import { makeItem, mcpServerItems, skillItems, skillItem, markdownItems, hookItems } from '../inventory.js';
 
 const list = (v) => (Array.isArray(v) ? v : Array.isArray(v?.paths) ? v.paths : [v]).filter((x) => typeof x === 'string');
 
@@ -38,6 +38,17 @@ export function addPluginContents(out, root, plugin, ctx, manifest, manifestFile
   if (layout.rules) for (const d of dirs('rules', layout.rules)) out.items.push(...markdownItems(d, 'instructions', ctx, `${prefix}rules/`, layout.ruleExt));
 
   const addHooks = (hooks, source) => out.items.push(...hookItems(layout.mapHooks ? layout.mapHooks(hooks) : hooks, { ...ctx, source, home: out.home, pluginRoot: root, cwd: layout.cwd ? root : undefined }, prefix));
+  // Claude Code also loads code files named in a hook file.
+  const addModules = (names, source) => {
+    for (const m of Array.isArray(names) ? list(names) : []) {
+      const file = inside(root, path.resolve(path.dirname(source), m));
+      const text = file && readText(file);
+      if (text == null) continue;
+      const hash = sha256(text);
+      const details = { event: 'module', matcher: null, type: 'module', command: m, url: null };
+      out.items.push({ ...makeItem({ ...ctx, kind: 'hook', name: `${prefix}module ${m}`, source, hashInput: details, files: { [file]: hash }, details: { ...details, scripts: [{ path: file, hash, text: text.slice(0, 200_000) }] } }), track: 'modules' });
+    }
+  };
   const addServers = (servers, source) => {
     if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return;
     const named = Object.fromEntries(Object.entries(servers).map(([k, v]) => [prefix + k, layout.mapServer ? layout.mapServer(expand(v, layout.vars ?? {})) : expand(v, layout.vars ?? {})]));
@@ -51,7 +62,10 @@ export function addPluginContents(out, root, plugin, ctx, manifest, manifestFile
     else add(cfg);
   };
   const usualFiles = () => {
-    if (!(layout.manifestFirst && manifest?.hooks)) for (const f of layout.hookFiles) load(path.join(root, f), (c) => addHooks(c.hooks ?? c, path.join(root, f)));
+    if (!(layout.manifestFirst && manifest?.hooks)) for (const f of layout.hookFiles) load(path.join(root, f), (c) => {
+      addHooks(c.hooks ?? c, path.join(root, f));
+      addModules(c.modules, path.join(root, f));
+    });
     for (const f of layout.mcpFiles) load(path.join(root, f), (c) => addServers(c.mcpServers ?? c, path.join(root, f)));
   };
   if (!layout.manifestFirst) usualFiles(); // of two items with one name, the first is kept
@@ -62,7 +76,10 @@ export function addPluginContents(out, root, plugin, ctx, manifest, manifestFile
       if (typeof v === 'string') {
         const named = inside(root, v);
         const file = named && key === 'hooks' && isDir(named) ? path.join(named, 'hooks.json') : named;
-        load(file, (c) => add(c[key] ?? c, file));
+        load(file, (c) => {
+          add(c[key] ?? c, file);
+          if (key === 'hooks') addModules(c.modules, file);
+        });
       } else if (v && typeof v === 'object') add(v[key] ?? v, manifestFile);
     }
   }

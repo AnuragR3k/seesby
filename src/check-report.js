@@ -1,4 +1,5 @@
 import { cleanName, shortName } from './util.js';
+import { redact } from './rules.js';
 import { blocking } from './check.js';
 import { CLIENTS, findingLines, groupByRule, plural, publicItem } from './report.js';
 
@@ -9,6 +10,7 @@ const one = (s) => clean(s).replace(/\s+/g, ' ');
 function runs(it) {
   const p = publicItem(it);
   if (it.kind === 'mcp-server') return p.url ?? [p.command, ...p.args].filter(Boolean).join(' ');
+  if (it.kind === 'plugin') return it.details?.from ? `from ${redact(it.details.from)}` : '';
   return it.kind === 'hook' ? p.command ?? '' : '';
 }
 

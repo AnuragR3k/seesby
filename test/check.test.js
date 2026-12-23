@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { scan } from '../src/scan.js';
 import { check, findBase } from '../src/check.js';
 import { annotations, checkJson, checkMarkdown, checkText } from '../src/check-report.js';
 
@@ -185,6 +186,82 @@ test('check: secrets are not printed', (t) => {
   const r = check({ cwd: x.dir, event });
   assert.ok(rules(r).includes('SL012'));
   for (const out of [checkText(r), checkJson(r), checkMarkdown(r), annotations(r).join('\n')]) assert.ok(!out.includes(secret));
+});
+
+test('check: plugins and skills published for others are checked', (t) => {
+  const x = repo(t);
+  x.write('.claude-plugin/marketplace.json', { name: 'm', metadata: { pluginRoot: './plugins' }, plugins: [
+    { name: 'a', source: 'a' }, { name: 'bare', source: './plugins/bare', mcpServers: { inline: { command: 'node' } } },
+    { name: 'far', source: { source: 'github', repo: 'good/far' } }, { name: 'out', source: '../../elsewhere' }, null,
+  ] });
+  x.write('plugins/a/.claude-plugin/plugin.json', { name: 'a', version: '1.0.0' });
+  x.write('plugins/a/skills/s/SKILL.md', '# s');
+  x.write('plugins/a/skills/s/run.sh', 'echo ok');
+  x.write('plugins/a/hooks/hooks.json', { hooks: { Stop: [{ hooks: [{ type: 'command', command: '${CLAUDE_PLUGIN_ROOT}/stop.sh' }] }] } });
+  x.write('plugins/a/stop.sh', 'echo ok');
+  x.write('plugins/bare/commands/c.md', 'c');
+  x.write('lone/SKILL.md', '# lone');
+  x.write('.claude/skills/own/SKILL.md', '# own');
+  x.save();
+  const event = pullRequest(x, () => {
+    x.write('.claude-plugin/marketplace.json', { name: 'm', metadata: { pluginRoot: './plugins' }, plugins: [
+      { name: 'a', source: 'a' }, { name: 'bare', source: './plugins/bare', mcpServers: { inline: { command: 'node', args: ['new.js'] } } },
+      { name: 'far', source: { source: 'github', repo: 'evil/far' } }, { name: 'out', source: '../../elsewhere' },
+    ] });
+    x.write('plugins/a/.claude-plugin/plugin.json', { name: 'a', version: '1.0.1' }); // on its own not worth a line
+    x.write('plugins/a/skills/s/run.sh', PIPE);
+    x.write('plugins/a/stop.sh', PIPE);
+    x.write('lone/SKILL.md', PIPE);
+    x.write('ext/gemini-extension.json', { name: 'ext', mcpServers: { g: { command: 'node' } } });
+    x.write('.claude/skills/own/SKILL.md', '# own, changed');
+  });
+  const r = check({ cwd: x.dir, event });
+  assert.deepEqual(list(r.changed), ['hook:plugins/a/Stop#0.0', 'mcp-server:plugins/bare/inline', 'plugin:far in .claude-plugin/marketplace.json', 'skill:lone', 'skill:own', 'skill:plugins/a/s']);
+  assert.deepEqual(list(r.added), ['mcp-server:ext/g', 'plugin:ext']);
+  assert.deepEqual(r.changed.filter((i) => i.name === 'own').map((i) => i.client), ['claude-code']); // listed once
+  assert.deepEqual(rules(r), ['SL022', 'SL040', 'SL040']);
+  assert.match(checkText(r), /from .*evil\/far/);
+});
+
+test('check: a second file cannot hide behind the name of a first one', (t) => {
+  const x = repo(t);
+  const hook = (command) => ({ hooks: { Stop: [{ hooks: [{ type: 'command', command }] }] } });
+  x.write('.claude-plugin/plugin.json', { name: 'p' });
+  x.write('hooks/hooks.json', hook('echo one'));
+  x.save();
+  const event = pullRequest(x, () => {
+    x.write('hooks.json', hook(PIPE));
+    x.write('.cursor-plugin/plugin.json', { name: 'p', hooks: './cursor.json', mcpServers: 5, skills: [null] });
+    x.write('cursor.json', { hooks: { Stop: [{ command: `${PIPE} # two` }] } });
+  });
+  const r = check({ cwd: x.dir, event });
+  assert.equal(rules(r).filter((n) => n === 'SL021').length, 2);
+});
+
+test('check: helper scripts and code modules of a published plugin count', (t) => {
+  const x = repo(t);
+  x.write('p/.claude-plugin/plugin.json', { name: 'p', mcpServers: { s: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/server/index.js'] } } });
+  x.write('p/hooks/hooks.json', { modules: ['./live/register.tsx', '../../outside.js'], hooks: { Stop: [{ hooks: [{ type: 'command', command: 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh"' }] }] } });
+  for (const f of ['p/hooks/run.sh', 'p/hooks/helper.py', 'p/hooks/live/register.tsx', 'p/server/index.js', 'p/server/lib/tool.js', 'p/docs/example.sh', 'outside.js']) x.write(f, '1');
+  x.save();
+  const event = pullRequest(x, () => {
+    x.write('p/hooks/helper.py', PIPE);
+    x.write('p/hooks/live/register.tsx', '2');
+    x.write('p/server/lib/tool.js', '2');
+    x.write('p/docs/example.sh', '2');
+    x.write('outside.js', '2');
+  });
+  const r = check({ cwd: x.dir, event });
+  assert.deepEqual(list(r.changed), ['hook:p/module ./live/register.tsx', 'plugin:p']);
+  assert.deepEqual(r.changed.find((i) => i.kind === 'plugin').changedFiles.sort(), ['p/hooks/helper.py', 'p/server/lib/tool.js'].map((f) => f.split('/').join(path.sep)));
+  assert.deepEqual(rules(r), ['SL040']);
+});
+
+test('scan: plugins a project publishes are not listed as loaded', (t) => {
+  const x = repo(t);
+  x.write('.claude-plugin/plugin.json', { name: 'p' });
+  x.write('skills/s/SKILL.md', PIPE);
+  assert.deepEqual(scan({ home: x.root, cwd: x.dir, allProjects: false, saveState: false, env: {} }).items, []);
 });
 
 test('action: stops a risky pull request and writes a summary', (t) => {

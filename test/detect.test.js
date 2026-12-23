@@ -229,3 +229,31 @@ test('reading a download with a small program is not running it', (t) => {
   quiet.forEach((s, i) => assert.ok(!rules(r, `skill:quiet${i}`).includes('SL040'), s));
   loud.forEach((s, i) => assert.ok(rules(r, `skill:loud${i}`).includes('SL040'), s));
 });
+
+test('code modules of an installed plugin are listed, and not as new after an update', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'strayload-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const write = (rel, data) => {
+    const f = path.join(home, rel);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, typeof data === 'string' ? data : JSON.stringify(data));
+  };
+  const root = '.claude/plugins/cache/m/p/1.0.0';
+  write('.claude/plugins/installed_plugins.json', { version: 2, plugins: { 'p@m': [{ scope: 'user', installPath: path.join(home, root), version: '1.0.0' }] } });
+  write('.claude/settings.json', { enabledPlugins: { 'p@m': true } });
+  write(`${root}/.claude-plugin/plugin.json`, { name: 'p' });
+  write(`${root}/hooks/hooks.json`, { modules: ['./register.js'] });
+  write(`${root}/hooks/register.js`, '1');
+  const cwd = path.join(home, 'proj');
+  fs.mkdirSync(cwd);
+  const run = () => scan({ home, cwd, platform: 'linux', env: {} });
+  assert.ok(run().items.some((i) => i.kind === 'hook' && i.name.endsWith('module ./register.js')));
+  const file = path.join(home, '.strayload', 'state.json');
+  const old = JSON.parse(fs.readFileSync(file));
+  old.tracks = old.tracks.filter((x) => x !== 'modules');
+  for (const id of Object.keys(old.items)) if (id.includes('module ')) delete old.items[id];
+  fs.writeFileSync(file, JSON.stringify(old));
+  assert.deepEqual(run().findings.filter((f) => f.rule === 'SL031'), []);
+  write(`${root}/hooks/register.js`, '2');
+  assert.equal(run().findings.filter((f) => f.rule === 'SL030').length, 1);
+});

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `strayload check` and the GitHub Action also cover plugins and skills a repository
+  publishes for others, including marketplace files that point somewhere new.
+- Lists the code modules a plugin's hook file loads into Claude Code.
+
 ## 0.4.0
 
 - New `strayload check`: compares two commits and shows what a change gives to

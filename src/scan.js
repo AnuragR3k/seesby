@@ -7,6 +7,7 @@ import { collectCursor } from './collectors/cursor.js';
 import { collectVscode, editorProjects, vscodeProjects } from './collectors/vscode.js';
 import { collectGemini, geminiProjects } from './collectors/gemini.js';
 import { collectCopilot, copilotProjects, collectShared } from './collectors/copilot.js';
+import { collectPublished } from './collectors/published.js';
 import { findFolders } from './instructions.js';
 import { checkItem, checkSettings, finding, SEVERITIES } from './rules.js';
 import { loadState, saveState, diff } from './drift.js';
@@ -18,7 +19,8 @@ export function defaultStatePath(home) {
 
 /**
  * Run a full local scan.
- * opts: { home, cwd, projects: extra dirs, platform, env, statePath, saveState: bool, allProjects: bool }
+ * opts: { home, cwd, projects: extra dirs, platform, env, statePath, saveState: bool, allProjects: bool,
+ *   published: also list plugins and skills cwd holds for others }
  */
 export function scan(opts = {}) {
   return report(collect(opts), opts);
@@ -74,6 +76,8 @@ function collect(opts) {
   const { folders, cut } = findFolders(projects);
   const ctx = { home, folders, projects, platform, env, codexHome, geminiHome, copilotHome, cursorConfig, allProjects: opts.allProjects };
   const parts = [collectClaudeCode(ctx), collectCodex(ctx), collectGemini(ctx), collectCopilot(ctx), collectCursor(ctx), collectVscode(ctx), collectMcpJson(ctx), collectShared(ctx)];
+
+  if (opts.published) parts.push(collectPublished({ home, root: path.resolve(cwd) }, parts.flatMap((p) => p.items)));
 
   const items = dedupe(parts.flatMap((p) => p.items));
   for (const it of items) for (const [p, track] of via) if (it.project === p || it.project?.startsWith(p + path.sep)) it.track = track;

@@ -104,7 +104,7 @@ export function check({ cwd = process.cwd(), base, event } = {}) {
       run(['read-tree', ref], { cwd: repo, env });
       run(['checkout-index', '--all', '--force', '--quiet'], { cwd: repo, env });
       if (!listDir(repo).some((e) => e.name === '.git')) fs.mkdirSync(path.join(repo, '.git')); // marks the top of the repository
-      const r = scan({ home, cwd: repo, projects: folders, allProjects: false, saveState: false, env: {} });
+      const r = scan({ home, cwd: repo, projects: folders, allProjects: false, published: true, saveState: false, env: {} });
       const here = (x) => x.source === repo || x.source?.startsWith(repo + path.sep);
       return { items: new Map(r.items.filter(here).map((i) => [i.id, i])), findings: r.findings.filter((f) => here(f) && !LISTED.has(f.rule)), cut: r.notFullySearched.length > 0 };
     };
