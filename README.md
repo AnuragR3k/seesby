@@ -158,7 +158,7 @@ off by default because it has to start or contact your servers.
 | Cursor | yes | yes | yes | yes | `.cursor/rules/`, `.cursorrules` | from its files |
 | VS Code | yes | yes | plugins, extensions | yes | `.github/instructions/`, your own folders | yes |
 | Claude Desktop | yes | yes | plugins, extensions | from plugins | no | no |
-| Devin Desktop and CLI (formerly Windsurf) | yes | yes | only those a project requires | yes | `.devin/`, `.windsurf/`, `AGENT.md` | from its files |
+| Devin Desktop and CLI (formerly Windsurf) | yes | yes | yes | yes | `.devin/`, `.windsurf/`, `AGENT.md` | from its files |
 
 Copilot also reads `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and
 `.claude/`. Those are listed once, under the agent they are named after. Skills in
@@ -184,8 +184,8 @@ Claude account, so they are not listed.
 Windsurf is now called Devin Desktop. Both sets of folders are read, and the files
 Devin shares with other agents are listed under those agents. If you use Devin, the
 servers it takes from OpenCode and Zed and the skills it takes from Kiro are listed
-too. Plugins you installed with `devin plugins install` are not listed yet. This part
-follows Devin's documentation and was not compared with the app itself.
+too, and so are plugins a repository makes Devin load. Checked against what Devin CLI
+3000.18.2 lists on Linux; Devin Desktop itself was not tried.
 
 Instruction files are also found in subfolders and in the folders above a
 project, wherever the agent would read them. Files pulled in with `@path` links

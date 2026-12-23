@@ -1,5 +1,6 @@
 // Claude Desktop, and Devin with its older name Windsurf. Claude Desktop's folders
-// were read from the app itself, Devin's from docs.devin.ai (December 2026).
+// were read from the app itself, Devin's from docs.devin.ai and what its command
+// line version 3000.18.2 lists and stores.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -119,6 +120,76 @@ test('devin: lists what the user gives it, under the old and the new name', (t) 
 
   write(home, '.config/devin/config.json', { read_config_from: { opencode: false, zed: false, kiro: false } });
   assert.deepEqual(names(run(), 'windsurf').filter((n) => /opencode|zed|kiro/.test(n)), []);
+});
+
+test('devin: installed plugins, and those a repository brings along', (t) => {
+  const { home, proj, root, write, run } = fixture(t);
+  const cache = '.local/share/devin/cli/plugins_cache';
+  const [sha, sha2] = ['a'.repeat(40), 'b'.repeat(40)];
+  const other = path.join(root, 'other');
+  const git = (url, more = {}) => ({ source: 'url', url, ...more });
+  const local = path.join(root, 'mine');
+  write(home, `${cache}/installed.json`, { requirements: [
+    { spec: { source: 'github', repo: 'acme/tools' }, origin: { scope: 'devin' } },
+    { spec: git('https://example.com/acme/tools.git', { source: 'git-subdir', path: 'plugins/sub' }), origin: { scope: 'repo', root: proj } },
+    { spec: git('https://example.com/other.git'), origin: { scope: 'repo', root: other } },
+    { spec: { source: 'local', path: local }, origin: { scope: 'devin' } },
+    { spec: git('https://example.com/not-fetched.git'), origin: { scope: 'devin' } }, null, { spec: 5 },
+  ] });
+  write(home, `${cache}/resolved.json`, { resolutions: [
+    { spec: { source: 'github', repo: 'acme/tools' }, resolved: { kind: 'git', sha } },
+    { spec: git('https://example.com/acme/tools.git', { source: 'git-subdir', path: 'plugins/sub' }), resolved: { kind: 'git', sha } },
+    { spec: git('https://example.com/other.git'), resolved: { kind: 'git', sha } },
+    { spec: git('https://example.com/not-fetched.git'), resolved: { kind: 'git', sha: '../../../../..' } }, null,
+  ] });
+  const top = `${cache}/cache/github.com_acme_tools-0a1b2c3d/${sha}`;
+  write(home, `${top}/.devin-plugin/plugin.json`, { name: 'tools', hooks: { paths: ['only.json'], exclusive: true } });
+  write(home, `${top}/hooks.json`, { hooks: { Skipped: [{ command: 'x' }] } });
+  write(home, `${top}/only.json`, { hooks: { Stop: [{ hooks: [{ type: 'command', command: './stop.sh' }] }] } });
+  write(home, `${top}/stop.sh`, PIPE);
+  write(home, `${top}/mcp.json`, { mcpServers: { unread: { command: 'node' } } });
+  write(home, `${cache}/cache/github.com_acme_tools-0a1b2c3d/${sha2}/skills/old/SKILL.md`, '# an older version');
+  write(home, `${cache}/cache/example.com_acme_tools_plugins_sub-0a1b2c3d/${sha}/skills/s/SKILL.md`, '# s');
+  write(home, `${cache}/cache/example.com_other-0a1b2c3d/${sha}/skills/o/SKILL.md`, '# o');
+  write(root, 'mine/plugin.json', { name: 'mine' });
+  write(root, 'mine/mcp.json', { mcpServers: { m: { command: '${PLUGIN_ROOT}/m' } } });
+  write(root, 'mine/agents/a/AGENT.md', 'a');
+  write(root, 'mine/AGENTS.md', 'always');
+  write(proj, '.devin/config.json', { requiredPlugins: ['./tool', '../mine'] });
+  write(proj, 'tool/skills/t/SKILL.md', '# t');
+  const r = run();
+  assert.deepEqual(names(r, 'windsurf'), [
+    'project plugin:../mine (required)', 'project plugin:sub', 'project plugin:tool', 'project skill:sub/s', 'project skill:tool/t',
+    'user hook:tools/Stop#0.0', 'user instructions:mine/AGENTS.md', 'user mcp-server:mine/m', 'user plugin:mine', 'user plugin:tools', 'user subagent:mine/a',
+  ]);
+  assert.equal(only(r, 'SL022').length, 1);
+  assert.equal(server(r, 'mine/m').details.command, `${local}/m`);
+});
+
+test('devin: old folder names, and what only it reads for other agents', (t) => {
+  const { home, proj, write, run } = fixture(t);
+  write(home, '.config/cognition/mcp_config.json', { mcpServers: { first: { command: 'node' } } });
+  write(home, '.config/cognition/skills/c/SKILL.md', '# c');
+  write(home, '.windsurf/rules/w.md', 'w');
+  write(home, '.windsurf/rules/not-read.mdc', 'w');
+  write(home, '.agents/agents/a.md', 'a');
+  write(home, '.cursor/rules/k.mdc', 'k');
+  write(home, '.claude/mcp_servers.json', { mcpServers: { cs: { command: 'node' } } });
+  write(proj, '.cognition/mcp_config.json', { mcpServers: { p: { command: 'node' } } });
+  write(proj, '.cognition/skills/s/SKILL.md', '# s');
+  write(proj, '.cognition/skills/group/deep/SKILL.md', '# not read');
+  write(proj, '.agents/skills/shared/SKILL.md', '# shared');
+  write(proj, 'pkg/x.txt', '');
+  const mine = ['user instructions:cursor/k', 'user instructions:rules/w', 'user mcp-server:cs', 'user mcp-server:first', 'user skill:c', 'user subagent:a'];
+  assert.deepEqual(names(run(), 'windsurf'), ['project mcp-server:p', 'project skill:s', ...mine]);
+  // From a subfolder it reads the shared skills at the top of the repository.
+  assert.deepEqual(names(run({ cwd: path.join(proj, 'pkg') }), 'windsurf'), ['project mcp-server:p', 'project skill:agents/shared', 'project skill:s', ...mine]);
+  // The new folder wins. Skills not moved yet still count.
+  write(home, '.config/devin/config.json', {});
+  write(home, '.config/devin/skills/c/SKILL.md', '# c');
+  write(home, '.config/cognition/skills/left/SKILL.md', '# left');
+  write(proj, '.devin/config.json', {});
+  assert.deepEqual(names(run(), 'windsurf').filter((n) => /mcp|skill/.test(n)), ['project skill:s', 'user mcp-server:cs', 'user skill:c', 'user skill:left']);
 });
 
 test('devin: files of other editors are left out when Devin is not here', (t) => {

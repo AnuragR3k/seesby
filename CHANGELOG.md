@@ -4,8 +4,8 @@
 
 - Covers Claude Desktop beyond its servers: desktop extensions, plugins and skills.
 - Covers Devin Desktop and the Devin CLI, the new name of Windsurf: rules, skills,
-  workflows, hooks, subagents, servers, risky permissions and plugins a project
-  requires, in the new `.devin/` and the old `.windsurf/` folders.
+  workflows, hooks, subagents, servers, risky permissions and plugins, those a
+  repository brings along included. Reads the new `.devin/` and the old folders.
 - Two files that use the same server name are now both listed for these apps.
 
 ## 0.5.0
