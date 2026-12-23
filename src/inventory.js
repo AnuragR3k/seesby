@@ -127,7 +127,7 @@ export function hookItems(hooks, ctx, namePrefix = '') {
       list.forEach((h, hi) => {
         if (!h || typeof h !== 'object') return;
         const command = typeof h.command === 'string' ? h.command : null;
-        const details = { event, matcher: g?.matcher ?? null, type: h.type ?? 'command', command, url: h.url ?? null, ...(['copilot', 'cursor', 'published'].includes(ctx.client) && h.prompt ? { prompt: String(h.prompt) } : {}) };
+        const details = { event, matcher: g?.matcher ?? null, type: h.type ?? 'command', command, url: h.url ?? null, ...(['copilot', 'cursor', 'published', 'windsurf'].includes(ctx.client) && h.prompt ? { prompt: String(h.prompt) } : {}) };
         // Copilot and VS Code hooks may start in a folder of their own, relative to the project.
         const cwd = ['copilot', 'vscode'].includes(ctx.client) && ctx.project && typeof h.cwd === 'string' ? path.resolve(ctx.project, h.cwd) : ctx.cwd;
         const scripts = command ? commandScripts(command, { ...ctx, cwd }) : [];
@@ -137,4 +137,20 @@ export function hookItems(hooks, ctx, namePrefix = '') {
     });
   }
   return items;
+}
+
+/** Two files may use one name, such as two lists of servers. Both count. label: how to tell them apart. */
+export function keepAll(items, label) {
+  const byId = new Map();
+  for (const it of items) {
+    let { id, name } = it;
+    let same = byId.get(id);
+    for (let n = 1; same && (same.source !== it.source || same.hash !== it.hash); n++) {
+      const more = ` (${label(it.source)}${n > 1 ? ` ${n}` : ''})`;
+      [id, name] = [it.id + more, it.name + more];
+      same = byId.get(id);
+    }
+    if (!same) byId.set(id, { ...it, id, name });
+  }
+  return [...byId.values()];
 }

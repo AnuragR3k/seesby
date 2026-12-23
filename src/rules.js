@@ -44,7 +44,7 @@ export const RULES = {
 };
 
 const FIXES = {
-  SL001: 'Turn approvals back on (Claude Code: remove defaultMode "bypassPermissions"; Codex: use approval_policy "on-request" with sandbox "workspace-write"; Copilot: set defaultPermissionMode to "manual"; Cursor: set approvalMode to "allowlist"; VS Code: remove the setting named above). Use bypass only inside a disposable container.',
+  SL001: 'Turn approvals back on (Claude Code: remove defaultMode "bypassPermissions"; Codex: use approval_policy "on-request" with sandbox "workspace-write"; Copilot: set defaultPermissionMode to "manual"; Cursor: set approvalMode to "allowlist"; Devin and VS Code: remove the setting named above). Use bypass only inside a disposable container.',
   SL002: 'Remove skipDangerousModePermissionPrompt so the warning shows each time.',
   SL003: 'Replace the wildcard with specific commands, for example "npm test".',
   SL004: 'Claude Code: set enableAllProjectMcpServers to false. Gemini CLI: set security.folderTrust.enabled to true. VS Code: set security.workspace.trust.enabled to true. Then approve projects one by one.',
@@ -52,7 +52,7 @@ const FIXES = {
   SL006: 'Allow the exact commands you need instead, for example "python3 build.py". These programs can run or fetch anything.',
   SL007: 'Remove the setting unless you added it. Whoever runs that address can read your prompts, code and API key.',
   SL008: 'Check that this is a gateway you or your company set up. It can read your prompts, code and API key.',
-  SL009: 'Gemini CLI: remove "trust": true from this server. Cursor: list the exact tools instead. Then you see other tool calls before they run.',
+  SL009: 'Gemini CLI: remove "trust": true from this server. Cursor and Devin: list the exact tools instead. Then you see other tool calls before they run.',
   SL010: 'Pin an exact version, for example "pkg@1.4.2". Without one, each start may fetch new code.',
   SL011: 'Use an https:// URL for remote MCP servers.',
   SL012: 'Move the value into an environment variable or secret manager and reference it as ${VAR}. Rotate the exposed secret.',
@@ -164,6 +164,19 @@ export function checkSettings(s) {
     if (d.openNet) out.push(finding('SL016', s, `${d.openNet}: commands can send data to any public address.`));
     if (d.wide?.length) out.push(finding('SL016', s, `additionalReadwritePaths has ${d.wide.map((p) => `"${p}"`).join(', ')}: commands can change your whole home folder.`));
   }
+  if (s.client === 'windsurf') {
+    if (['dangerous', 'bypass'].includes(d.mode)) out.push(finding('SL001', s, `permission_mode is "${d.mode}": every tool call runs without asking.`));
+    if (d.remote) out.push(finding('SL001', s, 'local_tools_bypass_permissions is true: Devin sessions in the cloud run commands on this computer without asking.'));
+    const shell = d.allow.filter((r) => /^exec\b/i.test(r)).map((rule) => ({ rule, command: rule.replace(/^exec\s*\(?|\)$/gi, '').replace(/[\s:]*\*+$/, '').trim() }));
+    for (const { rule } of shell.filter((r) => !r.command)) out.push(finding('SL003', s, `Allow rule "${rule}".`));
+    const anyCode = shell.filter((r) => ANY_CODE.test(withoutRunFlag(r.command))).map((r) => r.rule);
+    if (anyCode.length) out.push(anyCodeFinding(s, anyCode));
+    const tools = d.allow.find((r) => /^mcp__\*+(__\*+)?$/.test(r));
+    if (tools) out.push(finding('SL009', s, `Allow rule "${tools}": every tool of every server runs without asking.`));
+    const site = d.allow.find((r) => /^fetch(\(\s*(\*+|(https?|\*):\/\/\*+(\/\**)?)?\s*\))?$/i.test(r));
+    if (site) out.push(finding('SL017', s, `Allow rule "${site}".`));
+    if (d.wide.length) out.push(finding('SL016', s, `Allow rule ${d.wide.map((r) => `"${r}"`).join(', ')}: the agent can change your whole home folder.`));
+  }
   if (s.client === 'vscode') {
     const everything = d.approveAll ? 'chat.tools.global.autoApprove is true'
       : ['autoApprove', 'autopilot'].includes(d.level) ? `chat.permissions.default is "${d.level}"`
@@ -245,9 +258,9 @@ const SECRET_VALUE = [
 
 function isReference(v) {
   // What is left after "Bearer ${TOKEN}" or "${TOKEN:-}" is filled in must be short.
-  const rest = v.replace(/\$\{(?:env:|input:)?[A-Za-z_][\w-]*(:-([^}]*))?\}|\$[A-Za-z_]\w*/g, (m, a, b) => b ?? '').replace(/^(Bearer|Basic|token)\s*/i, '');
+  const rest = v.replace(/\$\{(?:env:|input:|user_config\.)?[A-Za-z_][\w-]*(:-([^}]*))?\}|\$[A-Za-z_]\w*/g, (m, a, b) => b ?? '').replace(/^(Bearer|Basic|token)\s*/i, '');
   if (rest !== v && rest.length < 8) return true;
-  return /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(v) || /^\$\{(env|input):[^}]+\}$/.test(v) || v === '';
+  return /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(v) || /^\$\{(env|input|file):[^}]+\}$/.test(v) || v === '';
 }
 
 function looksLikeSecretValue(v) {

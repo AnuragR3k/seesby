@@ -2,7 +2,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { collectClaudeCode, claudeProjects } from './collectors/claude-code.js';
 import { collectCodex, codexProjects } from './collectors/codex.js';
-import { collectMcpJson } from './collectors/mcp-json.js';
+import { collectClaudeDesktop } from './collectors/claude-desktop.js';
+import { collectDevin, EDITORS } from './collectors/devin.js';
 import { collectCursor } from './collectors/cursor.js';
 import { collectVscode, editorProjects, vscodeProjects } from './collectors/vscode.js';
 import { collectGemini, geminiProjects } from './collectors/gemini.js';
@@ -62,7 +63,7 @@ function collect(opts) {
   // Older versions did not look in folders only an editor knows. See drift.js.
   const via = new Map();
   if (opts.allProjects !== false) {
-    const editors = { cursor: editorProjects('Cursor', { home, platform, env }), vscode: vscodeProjects({ home, platform, env }) };
+    const editors = { cursor: editorProjects('Cursor', { home, platform, env }), vscode: vscodeProjects({ home, platform, env }), 'desktop-apps': EDITORS.flatMap((app) => editorProjects(app, { home, platform, env })) };
     for (const [track, found] of Object.entries(editors)) {
       for (const p of found.map((f) => path.resolve(f))) {
         if (!projectSet.has(p)) via.set(p, track);
@@ -75,7 +76,7 @@ function collect(opts) {
 
   const { folders, cut } = findFolders(projects);
   const ctx = { home, folders, projects, platform, env, codexHome, geminiHome, copilotHome, cursorConfig, allProjects: opts.allProjects };
-  const parts = [collectClaudeCode(ctx), collectCodex(ctx), collectGemini(ctx), collectCopilot(ctx), collectCursor(ctx), collectVscode(ctx), collectMcpJson(ctx), collectShared(ctx)];
+  const parts = [collectClaudeCode(ctx), collectCodex(ctx), collectGemini(ctx), collectCopilot(ctx), collectCursor(ctx), collectVscode(ctx), collectClaudeDesktop(ctx), collectDevin(ctx), collectShared(ctx)];
 
   if (opts.published) parts.push(collectPublished({ home, root: path.resolve(cwd) }, parts.flatMap((p) => p.items)));
 

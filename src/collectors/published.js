@@ -2,12 +2,12 @@
 // computer loads them from here, so only "strayload check" looks at them.
 import path from 'node:path';
 import { readJson, readTree, commandScripts, isDir, exists, sha256 } from '../util.js';
-import { makeItem, skillItem, instructionItems } from '../inventory.js';
+import { makeItem, skillItem, instructionItems, keepAll } from '../inventory.js';
 import { findFolders } from '../instructions.js';
 import { addPluginContents, inside } from './plugin.js';
 import { hookMap } from './copilot.js';
 
-const PLUGIN_DIR = /^\.(claude-plugin|cursor-plugin|codex-plugin|plugin)$/;
+const PLUGIN_DIR = /^\.(claude-plugin|cursor-plugin|codex-plugin|devin-plugin|plugin)$/;
 const PARTS = ['skills', 'commands', 'agents', 'rules', 'hooks', 'hooks.json', '.mcp.json', 'mcp.json', 'com.github.copilot'];
 const either = (dir) => [dir, `com.github.copilot/${dir}`];
 
@@ -107,19 +107,3 @@ export function collectPublished({ home, root }, loaded) {
 
 /** Gemini writes ${extensionPath} in hooks. */
 const fill = (v, dir) => JSON.parse(JSON.stringify(v ?? {}).split('${extensionPath}').join(JSON.stringify(dir).slice(1, -1)));
-
-/** Two files of a plugin may use one name, such as hooks for two agents. Both count. */
-function keepAll(items, label) {
-  const byId = new Map();
-  for (const it of items) {
-    let { id, name } = it;
-    let same = byId.get(id);
-    for (let n = 1; same && (same.source !== it.source || same.hash !== it.hash); n++) {
-      const more = ` (${label(it.source)}${n > 1 ? ` ${n}` : ''})`;
-      [id, name] = [it.id + more, it.name + more];
-      same = byId.get(id);
-    }
-    if (!same) byId.set(id, { ...it, id, name });
-  }
-  return [...byId.values()];
-}

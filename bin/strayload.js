@@ -19,9 +19,9 @@ Usage:
   strayload check [--base <commit>]
   strayload rules
 
-Scans Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI, GitHub Copilot,
-VS Code and Windsurf configs on this machine. By default it only reads files:
-no servers started, nothing sent.
+Scans Claude Code, Claude Desktop, Codex, Cursor, Devin (Windsurf), Gemini CLI,
+GitHub Copilot and VS Code configs on this machine. By default it only reads
+files: no servers started, nothing sent.
 
 Anything new, changed or removed is reported on every scan until you approve it.
 strayload approve accepts what the last scan showed, or only the items you name.
