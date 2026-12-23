@@ -69,6 +69,20 @@ such as `approve release-notes`. A change made after that scan is not accepted;
 it shows up in the next one. Approving a change does not hide other findings
 about the same item.
 
+## Accepting a warning
+
+Some warnings are fine once you have read them. Hide one by its rule and name:
+
+```bash
+npx strayload accept SL010 my-server --reason "internal package"
+```
+
+It stays hidden, and `--fail-on` ignores it, until what it is about changes. For a
+skill, hook, server or extension that is any edit to it or the scripts it runs. Each
+scan says how many are hidden, `accept` alone lists them, and `accept --undo` brings
+one back. Changes, unreadable files and live checks cannot be accepted, and
+`strayload check` does not use your list.
+
 ## Check pull requests
 
 Anyone who can change a repository can change what its agents load: a new hook, a

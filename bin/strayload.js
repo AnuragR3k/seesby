@@ -2,10 +2,11 @@
 import os from 'node:os';
 import { scan, scanLive, defaultStatePath } from '../src/scan.js';
 import { approve } from '../src/drift.js';
+import { accept, canAccept, listAccepted, needsApprove } from '../src/accept.js';
 import { check, blocking, CheckError } from '../src/check.js';
 import { checkJson, checkText } from '../src/check-report.js';
 import { toJson, toText } from '../src/report.js';
-import { VERSION, cleanName, shortName } from '../src/util.js';
+import { VERSION, cleanName, shortName, tilde } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
 
 // How to run this again: npx leaves no "strayload" command behind.
@@ -16,6 +17,7 @@ const HELP = `strayload — see every tool your AI coding agents can load
 Usage:
   strayload scan [options]
   strayload approve [name...]
+  strayload accept [<rule> [name...]]
   strayload check [--base <commit>]
   strayload rules
 
@@ -25,6 +27,10 @@ files: no servers started, nothing sent.
 
 Anything new, changed or removed is reported on every scan until you approve it.
 strayload approve accepts what the last scan showed, or only the items you name.
+
+strayload accept hides a warning you have read, such as: accept SL010 my-server.
+It comes back when what it is about changes. Without a rule it lists what you
+accepted. It does not hide changes: those need approve.
 
 strayload check compares two commits of the repository you are in, and shows what
 the change gives to agents and the problems it adds. It uses git, ignores your
@@ -49,6 +55,8 @@ Options:
   --fail-on <severity> Exit 2 if any finding is at or above this severity (check: also
                        "never", default: high)
   --base <commit>      check: compare with this commit or branch (default: main branch)
+  --reason <text>      accept: why this is fine, for your own list
+  --undo               accept: show this warning again
   --no-color           Plain output
   --version            Print the version
   -h, --help           Show this help
@@ -71,11 +79,17 @@ function parseArgs(argv) {
     else if (a === '--no-save') o.noSave = true;
     else if (a === '--fail-on') o.failOn = argv[++i];
     else if (a === '--base') o.base = argv[++i];
-    else if (a === '--no-color') o.noColor = true;
+    else if (a === '--undo') o.undo = true;
+    else if (a === '--reason') {
+      o.reason = argv[++i];
+      if (!o.reason) throw new Error('--reason needs a text');
+    } else if (a === '--no-color') o.noColor = true;
     else if (!a.startsWith('-') && !o.cmd) o.cmd = a;
-    else if (!a.startsWith('-') && o.cmd === 'approve') o.names.push(a);
+    else if (!a.startsWith('-') && ['approve', 'accept'].includes(o.cmd)) o.names.push(a);
     else throw new Error(`Unknown option: ${a}`);
   }
+  if ((o.undo || o.reason) && o.cmd !== 'accept') throw new Error('--undo and --reason only work with accept');
+  if (o.undo && !o.names.length) throw new Error('--undo needs a rule, such as: accept --undo SL010 my-server');
   for (const k of ['min', 'failOn']) {
     if (k === 'failOn' && o[k] === 'never' && o.cmd === 'check') continue;
     if (o[k] && !SEVERITIES.includes(o[k])) throw new Error(`--${k === 'min' ? 'min' : 'fail-on'} must be one of ${SEVERITIES.join(', ')}`);
@@ -98,6 +112,33 @@ function runApprove(names) {
   }
   if (!r.approved.length) say('Nothing is waiting for approval.');
   else say(`Approved ${r.approved.length}:\n${r.approved.map((a) => `  ${a.client} ${a.kind}:${cleanName(shortName(a.name), 200)} (${a.what})`).join('\n')}`);
+  return 0;
+}
+
+function runAccept({ names: [id, ...names], undo, reason }) {
+  const home = os.homedir();
+  const file = defaultStatePath(home);
+  const say = (s) => process.stdout.write(s + '\n');
+  const fail = (s) => {
+    say(s);
+    return 1;
+  };
+  const line = (f) => `  ${f.rule} ${RULES[f.rule]?.title ?? ''}\n    ${cleanName(`${f.client}: ${f.item ? `${shortName(f.item.slice(f.item.indexOf(':') + 1))}, ` : ''}${tilde(f.source ?? '', home)}`, 400)}`;
+  if (!id) {
+    const all = listAccepted(file) ?? [];
+    say(all.length ? `You accepted ${all.length}:\n${all.map((f) => `${line(f)}\n    ${cleanName(`${f.since}${f.reason ? `: ${f.reason}` : ''}`, 400)}`).join('\n')}` : 'You have not accepted any warnings.');
+    return 0;
+  }
+  const rule = id.toUpperCase();
+  if (!Object.hasOwn(RULES, rule)) return fail(`There is no rule "${cleanName(id)}". Start with the rule, such as: ${COMMAND} accept SL010 my-server`);
+  if (needsApprove(rule)) return fail(`${rule} is about a change. Use ${COMMAND} approve for that.`);
+  if (!canAccept(rule)) return fail(`${rule} cannot be accepted: it would hide something that was not checked or can change without a trace.`);
+  const r = accept(file, rule, names, { undo, reason, home });
+  if (!r) return fail('Nothing to accept yet. Run a scan first.');
+  for (const n of r.unknown) say(`${undo ? 'You have not accepted' : 'The last scan did not show'} ${rule}${n === null ? '' : ` for "${cleanName(n)}"`}.`);
+  for (const { name, places } of r.unclear) say(`${rule} ${name === null ? 'was found' : `matches "${cleanName(name)}"`} in ${places.length} places. Name the ones you mean, by item or with one of these in quotes:\n${places.map((p) => `  ${cleanName(p, 400)}`).join('\n')}`);
+  if (!r.done.length) return fail('Nothing was changed.');
+  say(`${undo ? 'Shown again from the next scan' : 'Accepted'}: ${r.done.length}\n${r.done.map(line).join('\n')}`);
   return 0;
 }
 
@@ -136,6 +177,7 @@ async function main() {
     return 0;
   }
   if (o.cmd === 'approve') return runApprove(o.names);
+  if (o.cmd === 'accept') return runAccept(o);
   if (o.cmd === 'check') return runCheck(o);
   if (o.cmd !== 'scan') {
     process.stderr.write(`Unknown command: ${o.cmd}\n\n${HELP}`);

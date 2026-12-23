@@ -12,6 +12,7 @@ import { collectPublished } from './collectors/published.js';
 import { findFolders } from './instructions.js';
 import { checkItem, checkSettings, finding, SEVERITIES } from './rules.js';
 import { loadState, saveState, diff } from './drift.js';
+import { findingKey, splitAccepted } from './accept.js';
 import { checkServers, evaluate } from './live/index.js';
 
 export function defaultStatePath(home) {
@@ -89,23 +90,29 @@ function report({ home, projects, cut, parts, items }, opts, liveResults) {
   const settings = parts.flatMap((p) => p.settings);
   const sources = [...new Set(parts.flatMap((p) => p.sources))].sort();
 
-  const findings = [
-    ...settings.flatMap(checkSettings),
-    ...items.flatMap(checkItem),
+  const keys = new Map();
+  const keyed = (check) => (about) => check(about).map((f) => {
+    keys.set(f, findingKey(f, about));
+    return f;
+  });
+  const all = [
+    ...settings.flatMap(keyed(checkSettings)),
+    ...items.flatMap(keyed(checkItem)),
     ...parts.flatMap((p) => p.unreadable).map((u) => finding('SL050', u, 'The file has a syntax error, so its contents were not checked.')),
   ];
 
   const statePath = opts.statePath ?? defaultStatePath(home);
   const prev = loadState(statePath);
   const drift = diff(prev, items, { projects });
-  findings.push(...drift.findings);
+  all.push(...drift.findings);
 
   // A scan without --live keeps what was approved live for servers still on the list.
   const ids = new Set([...items.map((i) => i.id), ...Object.keys(drift.approved)]);
   const prevLive = Object.fromEntries(Object.entries(prev?.live ?? {}).filter(([id]) => ids.has(id)));
   const live = liveResults ? evaluate(liveResults, prevLive) : null;
-  if (live) findings.push(...live.findings);
-  if (opts.saveState !== false) saveState(statePath, drift, { live: { ...prevLive, ...live?.state }, livePending: live?.pending });
+  if (live) all.push(...live.findings);
+  const { shown: findings, hidden: accepted, open } = splitAccepted(all, keys, prev?.accepted);
+  if (opts.saveState !== false) saveState(statePath, drift, { live: { ...prevLive, ...live?.state }, livePending: live?.pending, findings: open, accepted: prev?.accepted });
 
   findings.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.rule.localeCompare(b.rule));
 
@@ -119,6 +126,7 @@ function report({ home, projects, cut, parts, items }, opts, liveResults) {
     sources,
     items,
     findings,
+    accepted,
     counts,
     ...(live ? { live: { network: !!opts.liveNet, servers: live.summary } } : {}),
     drift: { baseline: drift.baseline, saved: opts.saveState !== false, previousScan: drift.previousScan ?? null, added: drift.added.length, changed: drift.changed.length, removed: drift.removed.length },

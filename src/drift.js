@@ -17,7 +17,7 @@ export function loadState(file) {
   return null;
 }
 
-function writeState(file, state) {
+export function writeState(file, state) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = file + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
@@ -31,11 +31,12 @@ const entry = (it, day) => ({
 /**
  * Save a scan. items and live are what the person approved; pending and
  * livePending are what this scan showed that differs from it (null: removed).
+ * findings are the warnings it showed, accepted those a person hid. See accept.js.
  * Only ids, hashes and names are stored: no config values, no tool text, no secrets.
  */
-export function saveState(file, drift, { live = {}, livePending = {}, now = new Date() } = {}) {
+export function saveState(file, drift, { live = {}, livePending = {}, findings = {}, accepted = {}, now = new Date() } = {}) {
   const { approved: items, pending } = drift;
-  writeState(file, { version: VERSION, scannedAt: now.toISOString(), tracks: TRACKS, items, pending, live, livePending });
+  writeState(file, { version: VERSION, scannedAt: now.toISOString(), tracks: TRACKS, items, pending, live, livePending, findings, accepted });
 }
 
 /**

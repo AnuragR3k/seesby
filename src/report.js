@@ -1,4 +1,5 @@
 import { tilde, cleanName, shortName } from './util.js';
+import { canAccept } from './accept.js';
 import { redact, redactArgs } from './rules.js';
 
 /** Public view of an item: no env/header values, no file contents. */
@@ -189,6 +190,9 @@ export function toText(result, { color = false, minSeverity = 'low', verbose = f
   if (!problems.lines.length) lines.push('  No issues at this level.', '');
   lines.push(...problems.lines);
   if (problems.hidden) lines.push(`${problems.hidden} below "${minSeverity}" not shown. Add --all to see ${problems.hidden === 1 ? 'it' : 'them'}.`);
+  const hidden = result.accepted?.length;
+  if (hidden) say(`${hidden} not shown, because you accepted ${hidden === 1 ? 'it' : 'them'}. To list ${hidden === 1 ? 'it' : 'them'}: ${command} accept`, '');
+  if (d.saved && groups.some((g) => canAccept(g.rule) && ORDER.indexOf(g.severity) <= ORDER.indexOf(minSeverity))) say(`Read a warning and fine with it? ${command} accept <rule> <name> hides it until something changes.`, '');
   const files = result.sources.length;
   const dirs = result.projects.length;
   say(`Scanned ${files} config ${files === 1 ? 'file' : 'files'} and ${dirs} project ${dirs === 1 ? 'folder' : 'folders'}. ${footer(result.live)}`, '');

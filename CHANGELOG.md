@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `strayload accept <rule> [name]` hides a warning you have read, with a reason if you
+  like. It comes back when what it is about changes. Scans say how many are hidden,
+  and `--json` lists them under `accepted`.
 - Claude Desktop: warns when "Allow bypass permissions mode" is on (new rule SL018),
   when a trusted folder holds your whole home folder, and about risky lines in the
   code of a desktop extension.
