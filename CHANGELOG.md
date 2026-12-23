@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - New `strayload check`: compares two commits and shows what a change gives to
   agents, and only the problems it adds.
