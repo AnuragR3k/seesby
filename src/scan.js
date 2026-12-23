@@ -44,6 +44,7 @@ function collect(opts) {
   const env = opts.env ?? process.env;
   const codexHome = env.CODEX_HOME && !opts.home ? env.CODEX_HOME : undefined;
   const geminiHome = env.GEMINI_CLI_HOME && !opts.home ? env.GEMINI_CLI_HOME : undefined;
+  const cursorConfig = opts.home ? undefined : env.CURSOR_CONFIG_DIR || (env.XDG_CONFIG_HOME && path.join(env.XDG_CONFIG_HOME, 'cursor'));
   const copilotHome = env.COPILOT_HOME && !opts.home ? env.COPILOT_HOME : undefined;
 
   // Projects: the current folder, any given, and (by default) every folder the
@@ -62,7 +63,7 @@ function collect(opts) {
   const projects = [...projectSet].sort();
 
   const { folders, cut } = findFolders(projects);
-  const ctx = { home, folders, projects, platform, env, codexHome, geminiHome, copilotHome };
+  const ctx = { home, folders, projects, platform, env, codexHome, geminiHome, copilotHome, cursorConfig };
   const parts = [collectClaudeCode(ctx), collectCodex(ctx), collectGemini(ctx), collectCopilot(ctx), collectCursor(ctx), collectMcpJson(ctx), collectShared(ctx)];
 
   const items = dedupe(parts.flatMap((p) => p.items));

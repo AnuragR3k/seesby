@@ -155,11 +155,11 @@ export function checkSettings(s) {
   if (s.client === 'cursor') {
     if (d.mode === 'unrestricted') out.push(finding('SL001', s, 'approvalMode is "unrestricted": every tool call runs without asking.'));
     if (d.sandbox === 'insecure_none') out.push(finding('SL005', s, 'type is "insecure_none".'));
-    for (const c of (d.terminal ?? []).filter((x) => /^[*:\s]+$/.test(x))) out.push(finding('SL003', s, `Allow rule "${c}".`));
-    const anyCode = (d.terminal ?? []).filter((c) => ANY_CODE.test(c.trim().replace(/\s*:?\s*\*+$/, '')));
+    for (const c of (d.terminal ?? []).filter((x) => /^\s*\*+(\s*:\s*\*+)?\s*$/.test(x))) out.push(finding('SL003', s, `Allow rule "${c}".`));
+    const anyCode = (d.terminal ?? []).filter((c) => ANY_CODE.test(c.trim().replace(/\s*:?\s*\*+$/, '').replace(/\s+(-c|-lc|-e|--eval|-y|--yes)$/, '')));
     if (anyCode.length) out.push(anyCodeFinding(s, anyCode));
     if ((d.mcp ?? []).some((m) => /^\*+:\*+$/.test(m.trim()))) out.push(finding('SL009', s, 'The allowlist has "*:*": every tool of every server runs without asking.'));
-    if (d.openNet) out.push(finding('SL016', s, 'networkPolicy.default is "allow": commands can send data to any public address.'));
+    if (d.openNet) out.push(finding('SL016', s, `${d.openNet}: commands can send data to any public address.`));
     if (d.wide?.length) out.push(finding('SL016', s, `additionalReadwritePaths has ${d.wide.map((p) => `"${p}"`).join(', ')}: commands can change your whole home folder.`));
   }
   return out;

@@ -37,7 +37,7 @@ export function findFolders(projects, max = MAX_FOLDERS) {
 }
 
 /** Folders above a project, up to the one holding .git, or all but the top one. */
-function above(project, onlyRepo) {
+export function above(project, onlyRepo) {
   const out = [];
   if (onlyRepo && exists(path.join(project, '.git'))) return out;
   for (let d = path.dirname(project); d !== path.dirname(d); d = path.dirname(d)) {

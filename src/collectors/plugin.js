@@ -21,8 +21,8 @@ export function expand(v, vars) {
 /**
  * Everything a plugin ships: skills, commands, subagents, hooks, MCP servers.
  * layout: { hookFiles, mcpFiles, dirs: also follow folder names in the manifest,
- * replace: a hook or server entry in the manifest is used instead of the usual files,
- * full: false for a format with only skills and servers,
+ * manifestFirst: a hook entry in the manifest replaces the usual file, and a server
+ * entry wins over one of the same name in the usual files,
  * commands, rules: usual folders, agentExt, commandExt, ruleExt, vars, mapHooks, mapServer, cwd }
  */
 export function addPluginContents(out, root, plugin, ctx, manifest, manifestFile, layout) {
@@ -32,12 +32,9 @@ export function addPluginContents(out, root, plugin, ctx, manifest, manifestFile
   const skills = dirs('skills', ['skills']);
   for (const d of skills) out.items.push(...skillItems(d, ctx, prefix));
   if (layout.dirs && !skills.some(isDir) && exists(path.join(root, 'SKILL.md'))) out.items.push(skillItem(root, plugin, ctx));
-  const full = layout.full !== false;
-  if (full) {
-    for (const d of dirs('commands', layout.commands ?? (layout.dirs ? [] : ['commands']))) out.items.push(...markdownItems(d, 'command', ctx, prefix, layout.commandExt));
-    for (const d of dirs('agents', ['agents'])) out.items.push(...markdownItems(d, 'subagent', ctx, prefix, layout.agentExt));
-    if (layout.rules) for (const d of dirs('rules', layout.rules)) out.items.push(...markdownItems(d, 'instructions', ctx, `${prefix}rules/`, layout.ruleExt));
-  }
+  for (const d of dirs('commands', layout.commands ?? (layout.dirs ? [] : ['commands']))) out.items.push(...markdownItems(d, 'command', ctx, prefix, layout.commandExt));
+  for (const d of dirs('agents', ['agents'])) out.items.push(...markdownItems(d, 'subagent', ctx, prefix, layout.agentExt));
+  if (layout.rules) for (const d of dirs('rules', layout.rules)) out.items.push(...markdownItems(d, 'instructions', ctx, `${prefix}rules/`, layout.ruleExt));
 
   const addHooks = (hooks, source) => out.items.push(...hookItems(layout.mapHooks ? layout.mapHooks(hooks) : hooks, { ...ctx, source, home: out.home, pluginRoot: root, cwd: layout.cwd ? root : undefined }, prefix));
   const addServers = (servers, source) => {
@@ -52,15 +49,21 @@ export function addPluginContents(out, root, plugin, ctx, manifest, manifestFile
     if (cfg.__parseError) out.unreadable.push({ ...ctx, source: file });
     else add(cfg);
   };
-  const usual = (key, files) => (layout.replace && manifest?.[key] ? [] : files);
-  if (full) for (const f of usual('hooks', layout.hookFiles)) load(path.join(root, f), (c) => addHooks(c.hooks ?? c, path.join(root, f)));
-  for (const f of usual('mcpServers', layout.mcpFiles)) load(path.join(root, f), (c) => addServers(c.mcpServers ?? c, path.join(root, f)));
+  const usualFiles = () => {
+    if (!(layout.manifestFirst && manifest?.hooks)) for (const f of layout.hookFiles) load(path.join(root, f), (c) => addHooks(c.hooks ?? c, path.join(root, f)));
+    for (const f of layout.mcpFiles) load(path.join(root, f), (c) => addServers(c.mcpServers ?? c, path.join(root, f)));
+  };
+  if (!layout.manifestFirst) usualFiles(); // of two items with one name, the first is kept
 
   // The manifest may also hold these inline, or point at another file.
-  for (const [key, add] of [...(full ? [['hooks', addHooks]] : []), ['mcpServers', addServers]]) {
+  for (const [key, add] of [['hooks', addHooks], ['mcpServers', addServers]]) {
     for (const v of [manifest?.[key]].flat()) {
-      if (typeof v === 'string') load(inside(root, v), (c) => add(c[key] ?? c, path.join(root, v)));
-      else if (v && typeof v === 'object') add(v[key] ?? v, manifestFile);
+      if (typeof v === 'string') {
+        const named = inside(root, v);
+        const file = named && key === 'hooks' && isDir(named) ? path.join(named, 'hooks.json') : named;
+        load(file, (c) => add(c[key] ?? c, file));
+      } else if (v && typeof v === 'object') add(v[key] ?? v, manifestFile);
     }
   }
+  if (layout.manifestFirst) usualFiles();
 }

@@ -4,6 +4,8 @@
 
 - Covers Cursor fully: skills, plugins, hooks, commands, subagents, worktree setup
   commands and risky settings, on top of servers and project rules.
+- Checked against Cursor's own command line version: also finds plugins made for
+  Claude Code, team hooks, and rules and subagents in folders above or below a project.
 - Scans the folders you have opened in Cursor.
 - No longer reports `Bearer ${env:TOKEN}` in a header as a written secret.
 
