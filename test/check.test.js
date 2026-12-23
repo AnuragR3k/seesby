@@ -308,3 +308,16 @@ test('cli: strayload check exits 2 on a problem and 0 without', (t) => {
   assert.equal(run('--base', 'nope').status, 1);
   assert.equal(spawnSync(process.execPath, [CLI, 'check'], { cwd: x.root, encoding: 'utf8' }).status, 1);
 });
+
+test('a changed server says which part changed, without secret values', (t) => {
+  const x = repo(t);
+  const server = (v, key) => x.write('.mcp.json', { mcpServers: { s: { command: 'npx', args: [v], env: { API_KEY: key } } } });
+  server('pkg@1.0.0', 'old-value-123');
+  x.save();
+  const event = pullRequest(x, () => server('pkg@1.0.1', 'new-value-456'));
+  assert.deepEqual(check({ cwd: x.dir, event }).changed[0].changedParts, ['arguments', 'env API_KEY']);
+  const r = action(x, event);
+  assert.match(r.stdout, /changed: arguments, env API_KEY/);
+  assert.match(r.summary, /changed: .*arguments/);
+  assert.doesNotMatch(r.stdout + r.summary, /-value-/);
+});

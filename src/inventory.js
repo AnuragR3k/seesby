@@ -7,14 +7,15 @@ import { sha256, stableStringify, readTree, commandScripts, readText, listDir, i
  *  - kind: mcp-server | skill | command | subagent | plugin | hook | instructions
  *  - scope: user | project | local | managed
  *  - files: { path: hash } of scripts a hook runs, compared apart from hash
+ *  - tree: { path: hash } of every file, for items that are a folder
  *  - details: kind-specific fields used by rules (never shown raw)
  */
-export function makeItem({ client, scope, project = null, kind, name, source, hashInput, files, big, details = {} }) {
+export function makeItem({ client, scope, project = null, kind, name, source, hashInput, files, big, tree, details = {} }) {
   const id = [client, scope, project ?? '-', kind, name].join('|');
   const hash = typeof hashInput === 'string' && /^[0-9a-f]{64}$/.test(hashInput)
     ? hashInput
     : sha256(stableStringify(hashInput ?? details));
-  return { id, client, scope, project, kind, name, source, hash, ...(files ? { files } : {}), ...(big ? { big } : {}), details };
+  return { id, client, scope, project, kind, name, source, hash, ...(files ? { files } : {}), ...(big ? { big } : {}), ...(tree ? { tree } : {}), details };
 }
 
 /**
@@ -71,7 +72,7 @@ export function skillItem(dir, name, ctx) {
   const source = path.join(dir, 'SKILL.md');
   const tree = readTree(dir);
   return makeItem({
-    ...ctx, kind: 'skill', name, source, hashInput: tree.hash, big: tree.big,
+    ...ctx, kind: 'skill', name, source, hashInput: tree.hash, big: tree.big, tree: tree.tree,
     details: { dir, text: (readText(source) ?? '').slice(0, 200_000), files: tree.files.filter((f) => f.path !== 'SKILL.md') },
   });
 }

@@ -131,7 +131,7 @@ function addExtensions(out, dir, ctx) {
     const entry = ['extension.mjs', 'extension.cjs', 'extension.js'].map((f) => path.join(root, f)).find(exists);
     if (!entry) continue;
     const tree = readTree(root);
-    out.items.push(makeItem({ ...ctx, kind: 'plugin', name: `extension/${e.name}`, source: entry, hashInput: tree.hash, details: { files: tree.files } }));
+    out.items.push(makeItem({ ...ctx, kind: 'plugin', name: `extension/${e.name}`, source: entry, hashInput: tree.hash, tree: tree.tree, details: { files: tree.files } }));
   }
 }
 

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { finding } from './rules.js';
+import { changedParts, itemParts } from './parts.js';
 import { cleanName, exists, isDir, shortName } from './util.js';
 
 const VERSION = 1;
@@ -25,6 +26,7 @@ export function writeState(file, state) {
 }
 
 const entry = (it, day) => ({
+  parts: itemParts(it),
   hash: it.hash, kind: it.kind, name: it.name, client: it.client, scope: it.scope, project: it.project, source: it.source, ...(it.files ? { files: it.files } : {}), since: day,
 });
 
@@ -32,6 +34,7 @@ const entry = (it, day) => ({
  * Save a scan. items and live are what the person approved; pending and
  * livePending are what this scan showed that differs from it (null: removed).
  * findings are the warnings it showed, accepted those a person hid. See accept.js.
+ * parts holds a short hash per part of an item. See parts.js.
  * Only ids, hashes and names are stored: no config values, no tool text, no secrets.
  */
 export function saveState(file, drift, { live = {}, livePending = {}, findings = {}, accepted = {}, now = new Date() } = {}) {
@@ -70,7 +73,7 @@ export function diff(prev, items, { projects = [], now = new Date() } = {}) {
     const hash = old.hash !== it.hash && (!it.big || knows('big-skills')) && (!it.rehash || knows(it.rehash));
     if (hash || files.length) {
       pending[it.id] = entry(it, day);
-      changed.push({ ...it, changedFiles: files, since: old.since ?? prev.scannedAt?.slice(0, 10) });
+      changed.push({ ...it, changedFiles: files, changedParts: changedParts(old.parts, itemParts(it)), since: old.since ?? prev.scannedAt?.slice(0, 10) });
     } else approved[it.id] = entry(it, old.since ?? prev.scannedAt?.slice(0, 10) ?? day);
   }
   const looked = new Set(projects);
@@ -80,7 +83,7 @@ export function diff(prev, items, { projects = [], now = new Date() } = {}) {
   for (const it of removed) pending[it.id] = null;
 
   const findings = [
-    ...changed.map((it) => finding(it.kind === 'instructions' ? 'SL033' : 'SL030', it, `Changed since ${it.since}.${scriptNote(it.changedFiles)}`)),
+    ...changed.map((it) => finding(it.kind === 'instructions' ? 'SL033' : 'SL030', it, `Changed since ${it.since}.${partNote(it.changedParts)}${scriptNote(it.changedFiles)}`)),
     ...added.map((it) => finding(it.kind === 'instructions' ? 'SL033' : 'SL031', it, `New, first seen ${it.since}.`)),
     ...removed.map((it) => finding('SL032', it, 'No longer there.')),
   ];
@@ -138,6 +141,10 @@ export function approve(file, names = [], now = new Date()) {
 
 export function changedFiles(a = {}, b = {}) {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((f) => a[f] !== b[f]);
+}
+
+function partNote(parts) {
+  return parts.length ? ` What: ${parts.slice(0, 6).join(', ')}${parts.length > 6 ? ` and ${parts.length - 6} more` : ''}.` : '';
 }
 
 function scriptNote(files) {

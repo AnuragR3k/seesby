@@ -18,7 +18,7 @@ const rows = (r) => [
   ...r.added.map((it) => ({ sign: '+', word: 'New', it })),
   ...r.changed.map((it) => ({ sign: '~', word: 'Changed', it })),
   ...r.removed.map((it) => ({ sign: '-', word: 'Removed', it })),
-].map(({ it, ...x }) => ({ ...x, client: CLIENTS[it.client] ?? it.client, kind: plural(it.kind, 1), name: one(shortName(it.name)), runs: one(runs(it)), source: one(it.source), files: (it.changedFiles ?? []).map(one) }));
+].map(({ it, ...x }) => ({ ...x, client: CLIENTS[it.client] ?? it.client, kind: plural(it.kind, 1), name: one(shortName(it.name)), runs: one(runs(it)), source: one(it.source), files: [...(it.changedParts ?? []), ...(it.changedFiles ?? [])].map(one) }));
 
 export function verdict(r, failOn) {
   const n = blocking(r, failOn).length;
@@ -48,7 +48,7 @@ export function checkText(r, { failOn = 'high', color = false, width = 100, minS
 }
 
 export function checkJson(r, failOn) {
-  return JSON.stringify({ tool: 'strayload', ...r, added: r.added.map(publicItem), changed: r.changed.map((it) => ({ ...publicItem(it), changedFiles: it.changedFiles })), removed: r.removed.map(publicItem), blocked: blocking(r, failOn).length > 0 }, null, 2);
+  return JSON.stringify({ tool: 'strayload', ...r, added: r.added.map(publicItem), changed: r.changed.map((it) => ({ ...publicItem(it), changedFiles: it.changedFiles, changedParts: it.changedParts })), removed: r.removed.map(publicItem), blocked: blocking(r, failOn).length > 0 }, null, 2);
 }
 
 // Everything below comes from a pull request, so it must not turn into markup.

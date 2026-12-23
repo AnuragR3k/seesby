@@ -85,10 +85,10 @@ function addExtensions(out, base, ctx, platform) {
     if (!manifest) continue;
     const id = path.basename(dir);
     const enabled = load(out, path.join(base, 'Claude Extensions Settings', `${id}.json`), ctx)?.isEnabled !== false;
-    const { hash, big, files } = readTree(dir, { modules: true });
+    const { hash, big, files, tree } = readTree(dir, { modules: true });
     const code = files.filter((f) => f.type === 'script');
     out.items.push({
-      ...makeItem({ ...ctx, kind: 'plugin', name: id, source: file, hashInput: hash, big, details: { version: manifest.version ?? null, installPath: dir, enabled, code } }),
+      ...makeItem({ ...ctx, kind: 'plugin', name: id, source: file, hashInput: hash, big, tree, details: { version: manifest.version ?? null, installPath: dir, enabled, code } }),
       ...(files.some((f) => /(^|\/)node_modules\//.test(f.path)) || isDir(path.join(dir, 'node_modules')) ? { rehash: 'extension-modules' } : {}), // 0.6.0 left these out
     });
 

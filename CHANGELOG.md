@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A changed tool now says which part changed: its command, arguments, one `env` name,
+  or the files of a skill or extension. `strayload check` says it too. Values are
+  never shown or saved.
 - `strayload accept <rule> [name]` hides a warning you have read, with a reason if you
   like. It comes back when what it is about changes. Scans say how many are hidden,
   and `--json` lists them under `accepted`.

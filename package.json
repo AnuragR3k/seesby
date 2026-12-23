@@ -14,7 +14,7 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "test": "node --test test/scan.test.js test/live.test.js test/detect.test.js test/approve.test.js test/accept.test.js test/report.test.js test/more-agents.test.js test/instructions.test.js test/cursor.test.js test/vscode.test.js test/check.test.js test/desktop-apps.test.js",
+    "test": "node --test test/scan.test.js test/live.test.js test/detect.test.js test/approve.test.js test/accept.test.js test/parts.test.js test/report.test.js test/more-agents.test.js test/instructions.test.js test/cursor.test.js test/vscode.test.js test/check.test.js test/desktop-apps.test.js",
     "scan": "node bin/strayload.js scan"
   },
   "engines": {

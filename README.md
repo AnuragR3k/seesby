@@ -69,6 +69,11 @@ such as `approve release-notes`. A change made after that scan is not accepted;
 it shows up in the next one. Approving a change does not hide other findings
 about the same item.
 
+A changed item says what is different, such as `arguments`, `env API_KEY` or
+`file scripts/run.sh (new)`, but not the old or new value: Strayload keeps short
+hashes, not your settings. Items approved with 0.6.0 or older get this from the
+first scan that finds them unchanged, or once you approve them again.
+
 ## Accepting a warning
 
 Some warnings are fine once you have read them. Hide one by its rule and name:

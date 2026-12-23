@@ -111,6 +111,7 @@ function textType(name, buf) {
 /**
  * Hash every file under a directory, following no symlinks out, and return the
  * text of its scripts and documents. Past the limits only names and sizes count.
+ * tree: the hash of each file, by path.
  * modules: also look in node_modules, for something that ships its own.
  */
 export function readTree(dir, { modules = false } = {}) {
@@ -118,7 +119,10 @@ export function readTree(dir, { modules = false } = {}) {
   let files = 0;
   let bytes = 0;
   const texts = [];
+  const tree = {};
   let big = false;
+  // Defined, not assigned: a file may be called __proto__.
+  const note = (r, data) => Object.defineProperty(tree, r, { value: sha256(data), enumerable: true });
   const walk = (d, rel) => {
     for (const e of listDir(d).sort((a, b) => a.name.localeCompare(b.name))) {
       if ((e.name === 'node_modules' && !modules) || e.name === '.git') continue;
@@ -130,7 +134,9 @@ export function readTree(dir, { modules = false } = {}) {
         try {
           if (files >= 200 || bytes >= 2 * 1024 * 1024) big = true; // where 0.1.0 previews stopped reading
           if (files >= MAX_FILES || bytes >= MAX_BYTES) {
-            h.update(`${r}\0${fs.statSync(full).size}\0`);
+            const { size } = fs.statSync(full);
+            h.update(`${r}\0${size}\0`);
+            note(r, `size ${size}`);
             continue;
           }
           buf = fs.readFileSync(full);
@@ -141,13 +147,14 @@ export function readTree(dir, { modules = false } = {}) {
         bytes += buf.length;
         h.update(r + '\0');
         h.update(buf);
+        note(r, buf);
         const type = textType(e.name, buf);
         if (type) texts.push({ path: r, text: buf.toString('utf8'), type });
       }
     }
   };
   walk(dir, '');
-  return { hash: h.digest('hex'), files: texts, big };
+  return { hash: h.digest('hex'), files: texts, big, tree };
 }
 
 const SYSTEM_DIR = /^(\/usr|\/bin|\/sbin|\/opt\/homebrew|\/nix|[A-Za-z]:\\Windows)[\\/]/i;

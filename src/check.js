@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { scan } from './scan.js';
 import { changedFiles } from './drift.js';
+import { changedParts, itemParts } from './parts.js';
 import { SEVERITIES } from './rules.js';
 import { listDir } from './util.js';
 
@@ -122,7 +123,7 @@ export function check({ cwd = process.cwd(), base, event } = {}) {
       if (!old) added.push(local(it));
       else {
         const files = changedFiles(old.files, it.files);
-        if (old.hash !== it.hash || files.length) changed.push({ ...local(it), changedFiles: files.map(tidy) });
+        if (old.hash !== it.hash || files.length) changed.push({ ...local(it), changedFiles: files.map(tidy), changedParts: changedParts(itemParts(old), itemParts(it)) });
       }
     }
     return {
