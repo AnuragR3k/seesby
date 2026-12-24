@@ -1,6 +1,6 @@
 {
   "name": "seesby",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "See every MCP server, skill, plugin and hook your AI coding agents can load, flag risky settings, and catch changes between scans.",
   "type": "module",
   "bin": {

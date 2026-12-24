@@ -123,7 +123,7 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: AnuragR3k/seesby@v0.7.1
+      - uses: AnuragR3k/seesby@v0.8.0
 ```
 
 The run's summary page lists every server, skill, hook, plugin and instruction file

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - Strayload is now called Seesby. The command is `npx seesby scan`. What you approved or
   accepted before still counts: if `~/.strayload` is there, Seesby keeps using it. Scan
