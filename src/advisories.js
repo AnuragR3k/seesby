@@ -8,29 +8,64 @@ const MAX_REPLY = 16 * 1024 * 1024;
 const MAX_PAGES = 5;
 const AT_ONCE = 6;
 
-// Programs that download a package and run it, with their options that take a value.
-const NPM = { ecosystem: 'npm', pick: ['-p', '--package'], skip: ['-c', '--call', '-w', '--workspace', '--prefix', '--cache', '--userconfig', '--loglevel'], own: ['--registry'] };
+// Programs that download a package and run it. pick, also, skip: options that take a
+// value; flags: options that do not. After any other option it is not clear which word
+// is the package, and a wrong guess would clear the wrong one.
+const NPM = {
+  ecosystem: 'npm', pick: ['-p', '--package'], also: [],
+  skip: ['-c', '--call', '-w', '--workspace', '--prefix', '--cache', '--loglevel', '--tag', '--node-options', '--shell', '--script-shell', '-C', '--dir', '--filter', '--reporter', '--allow-build'],
+  flags: ['-y', '--yes', '-q', '--quiet', '-s', '--silent', '-d', '--verbose', '--offline', '--prefer-offline', '--prefer-online', '--ignore-scripts', '--ignore-existing', '--bun', '--workspaces', '-ws', '--include-workspace-root', '--force', '-f'],
+};
 const PYPI = {
-  ecosystem: 'PyPI', pick: ['--from', '--spec'], also: ['--with'],
-  skip: ['-p', '--python', '--with-requirements', '--with-editable', '--directory', '--project', '--cache-dir', '-c', '--constraints', '--overrides', '--env-file', '--config-file', '--pip-args'],
-  own: ['--index', '--index-url', '-i', '--extra-index-url', '--default-index', '-f', '--find-links'],
+  ecosystem: 'PyPI', pick: ['--from', '--spec'], also: ['--with', '-w'],
+  skip: ['-p', '--python', '--directory', '--project', '--cache-dir', '-c', '--constraints', '-b', '--build-constraints', '--overrides', '--env-file', '--prerelease', '--resolution', '--fork-strategy', '--exclude-newer', '--exclude-newer-package', '--refresh-package', '-P', '--upgrade-package', '--reinstall-package', '--no-binary-package', '--no-build-package', '--link-mode', '--python-preference', '--python-platform', '--torch-backend', '--color', '--index-strategy', '--keyring-provider', '--backend'],
+  flags: ['-q', '--quiet', '-v', '--verbose', '--refresh', '--reinstall', '-U', '--upgrade', '--isolated', '-n', '--offline', '--native-tls', '--system-certs', '--managed-python', '--compile-bytecode'],
 };
 const RUNNERS = [
   [['npx'], NPM], [['bunx'], NPM], [['pnpx'], NPM], [['npm', 'exec'], NPM], [['npm', 'x'], NPM], [['pnpm', 'dlx'], NPM], [['yarn', 'dlx'], NPM], [['bun', 'x'], NPM],
   [['uvx'], PYPI], [['uv', 'tool', 'run'], PYPI], [['pipx', 'run'], PYPI],
 ];
-const program = (w) => w.split(/[\\/]/).pop().replace(/\.(cmd|exe)$/i, '').toLowerCase();
+export const program = (w) => w.split(/[\\/]/).pop().replace(/\.(cmd|exe)$/i, '').toLowerCase();
+// Settings that make the same name mean a package somewhere else.
+const ELSEWHERE = /^(npm_config_(.*registry|userconfig|globalconfig)|YARN_(NPM_)?REGISTRY.*|BUN_CONFIG_REGISTRY|UV_(DEFAULT_INDEX|INDEX|INDEX_URL|EXTRA_INDEX_URL|FIND_LINKS|CONFIG_FILE)|PIP_(INDEX_URL|EXTRA_INDEX_URL|FIND_LINKS|CONFIG_FILE))$/i;
+const PUBLIC = /^https:\/\/(registry\.npmjs\.org|registry\.yarnpkg\.com|pypi\.org\/simple)\/?$/;
+const elsewhere = ([k, v]) => ELSEWHERE.test(k) && !PUBLIC.test(v);
+
+/** The words of a command. One of them may be a command itself, as in: bash -c "npx a". */
+export function splitWords(words) {
+  const whole = [...NPM.pick, ...PYPI.pick, ...PYPI.also];
+  return words.flatMap((w, i) => {
+    if (!/[\s"']/.test(w) || (whole.includes(words[i - 1]) && !/["']/.test(w))) return [w];
+    return splitWords((w.match(/(?:"[^"]*"|'[^']*'|[^\s;&|"'])+/g) ?? []).map((x) => x.replace(/["']/g, '')));
+  }).filter(Boolean);
+}
 
 /** The packages one command downloads and runs: [{ ecosystem, name, version }], version null when not fixed. */
-export const commandPackages = (words) => commandSources(words).filter(Boolean);
+export const commandPackages = (words, env) => commandSources(words, env).filter(Boolean);
 
-/** The same, with null for each source that is not a name in the public registry. */
-export function commandSources(words) {
-  const all = words.flatMap((w) => (/\s/.test(w) ? w.split(/[\s;&|]+/) : [w])).map((w) => w.replace(/^["']|["']$/g, '')).filter(Boolean);
-  return all.flatMap((_, i) => {
-    const found = RUNNERS.find(([names]) => names.every((n, k) => all[i + k] && (k ? all[i + k] : program(all[i])) === n));
-    return found ? runnerPackages(all.slice(i + found[0].length), found[1]) : [];
-  });
+/** The same, with null for each source that is not for sure a name in the public registry. */
+export function commandSources(words, env = {}) {
+  const all = splitWords(words);
+  const found = all.flatMap((_, i) => RUNNERS.flatMap(([names, how]) => {
+    const args = program(all[i]) === names[0] && argsAfter(all.slice(i + 1), names.slice(1), how);
+    return args ? runnerPackages(args, how) : [];
+  }));
+  const moved = [...Object.entries(env), ...all.map((w) => w.split(/=(.*)/s)).filter(([, v]) => v !== undefined)].some(elsewhere);
+  return moved ? found.map(() => null) : found;
+}
+
+/** What follows "npm exec", with options that stand between the two. Null if this is another command. */
+function argsAfter(words, names, how) {
+  const before = [];
+  let i = 0;
+  for (const name of names) {
+    for (; words[i]?.startsWith('-'); i++) {
+      before.push(words[i]);
+      if (how.skip.includes(words[i])) before.push(words[++i]);
+    }
+    if (words[i++] !== name) return null;
+  }
+  return [...before, ...words.slice(i)].filter((w) => w !== undefined);
 }
 
 function runnerPackages(args, how) {
@@ -38,12 +73,18 @@ function runnerPackages(args, how) {
   const extra = [];
   let first = null;
   for (let i = 0; i < args.length && first === null; i++) {
+    if (args[i] === '--') {
+      first = args[i + 1] ?? null;
+      break;
+    }
     const [flag, inline] = args[i].startsWith('-') ? args[i].split(/=(.*)/s) : [null];
     if (!flag) first = args[i];
-    else if (how.own.includes(flag)) return [null]; // another registry: the name may be private there
-    else if (how.pick.includes(flag)) picked.push(inline ?? args[++i]);
-    else if (how.also?.includes(flag)) extra.push(...(inline ?? args[++i] ?? '').split(','));
-    else if (how.skip.includes(flag) && inline === undefined) i++;
+    else if (/^--(@[^:]+:)?registry$/.test(flag)) {
+      if (!PUBLIC.test(inline ?? args[++i])) return [null];
+    } else if (how.pick.includes(flag)) picked.push(inline ?? args[++i]);
+    else if (how.also.includes(flag)) extra.push(...(inline ?? args[++i] ?? '').split(','));
+    else if (how.skip.includes(flag)) i += inline === undefined ? 1 : 0;
+    else if (!how.flags.includes(flag) && !/^--no(-(install|cache|config|progress|env-file|index|python-downloads|build|binary|sources))?$/.test(flag)) return [null];
   }
   return [...(picked.length ? picked : [first]), ...extra].map((s) => parseSpec(s, how.ecosystem));
 }
@@ -53,16 +94,18 @@ function parseSpec(spec, ecosystem) {
   if (!spec) return null;
   if (ecosystem === 'npm') {
     const alias = spec.match(/^.+@npm:(.+)$/);
-    const m = (alias ? alias[1] : spec).match(/^((?:@[a-z0-9~-][\w.~-]*\/)?[a-z0-9~-][\w.~-]*)(?:@(.*))?$/i);
+    const m = (alias ? alias[1] : spec).match(/^((?:@[a-z0-9~-][\w.~-]*\/)?[a-z0-9~-][\w.~-]*)(?:@([^:/]*))?$/i); // not pkg@https://...
     return m && { ecosystem, name: m[1], version: /^v?\d+\.\d+\.\d+([-+][\w.+-]+)?$/.test(m[2] ?? '') ? m[2].replace(/^v/, '') : null };
   }
-  const m = spec.match(/^([a-z0-9][\w.-]*)(?:\[[^\]]*\])?\s*(?:(==|@)\s*([\w.+!-]+)|[<>=!~,@].*)?$/i);
-  return m && { ecosystem, name: m[1].toLowerCase().replace(/[-_.]+/g, '-'), version: /^\d/.test(m[3] ?? '') ? m[3] : null };
+  const m = spec.match(/^([a-z0-9][\w.-]*)(?:\[[^\]]*\])?\s*(?:(==|@)\s*([\w.+!-]+)|[<>=!~,@][^:/]*)?$/i);
+  return m && { ecosystem, name: pypiName(m[1]), version: /^\d/.test(m[3] ?? '') ? m[3] : null };
 }
+
+export const pypiName = (s) => s.toLowerCase().replace(/[-_.]+/g, '-');
 
 const itemPackages = (it) => {
   const d = it.details;
-  if (it.kind === 'mcp-server' && d.command) return commandPackages([d.command, ...d.args]);
+  if (it.kind === 'mcp-server' && d.command) return commandPackages([d.command, ...d.args], d.env);
   return it.kind === 'hook' && d.command ? commandPackages([d.command]) : [];
 };
 const keyOf = (p) => `${p.ecosystem}:${p.name}@${p.version ?? ''}`;

@@ -117,6 +117,19 @@ test('fix: text it cannot be sure about is refused', () => {
   assert.equal(toml('[[l]]\n[l.p]\na = "never"\n[[l]]\n[l.p]\na = "x"\n[q]\na = "never"', ['q', 'a'], 'ok', 'never').split('\n').at(-1), 'a = "ok"');
 });
 
+test('fix: text inside a long TOML string is never a setting', (t) => {
+  const { write, fix } = fixture(t);
+  const both = 'approval_policy = "never"\nsandbox_mode = "danger-full-access"\n';
+  const start = `developer_instructions = """Prefer "C#" here"""\nnotes = """\nNever suggest:\n${both}"""\n`;
+  const f = write('.codex/config.toml', start);
+  assert.match(fix([], { write: true }).out, /nothing Seesby can repair/);
+  assert.equal(read(f), start);
+  // The real settings after it are found and repaired.
+  write('.codex/config.toml', start + both);
+  assert.equal(fix([], { write: true }).code, 0);
+  assert.equal(read(f), `${start}approval_policy = "on-request"\nsandbox_mode = "workspace-write"\n`);
+});
+
 test('fix: a __proto__ key is an ordinary key', () => {
   const text = '{"__proto__": {"k": true}, "k": true}';
   assert.equal(json(text, ['k'], undefined), '{"__proto__": {"k": true}}');

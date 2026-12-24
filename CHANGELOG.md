@@ -11,6 +11,14 @@
   version from before the pull request. New rules SL090 and SL091, and `--policy <file>`.
 - New `seesby guard`: Claude Code asks it before each MCP tool runs, and a server that is
   new or changed since you approved it, or that your company does not allow, is stopped.
+- For Claude Code, a scan now also reads `.mcp.json` in the folders above a project and in
+  your home folder, and notices a changed `headersHelper` command.
+- Codex settings with `#` or quotes inside a long text are now read to the end. Before,
+  such a line could hide everything after it, also from `seesby check`. A file that cannot
+  be read is now always reported, and a pull request that breaks one is stopped. After the
+  update, a server set up with such a text may show as changed once.
+- One odd or made-up file in a repository can no longer crash or hang a scan. It is
+  reported as a file that was not fully read, and the rest is still scanned.
 - `seesby report --soc2` adds a table of the SOC 2 criteria the problems have to do with.
 - `seesby scan --sarif` and `seesby check --sarif` print SARIF, so problems can show in
   GitHub's Security tab. The GitHub Action has a new `sarif` input: a file to write it to.

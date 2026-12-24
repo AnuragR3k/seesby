@@ -21,7 +21,7 @@ export function scanSarif(result, { cwd = process.cwd(), minSeverity = 'low' } =
     for (const h of homes) if (inside(h, p)) return { uri: address(path.join('~', path.relative(h, p))) };
     return { uri: pathToFileURL(p).href };
   };
-  const tidy = (s) => [...roots.map((r) => [r, '.']), ...homes.map((h) => [h, '~'])].reduce(replaceFolder, s);
+  const tidy = (s) => [...roots.map((r) => [r, '.']), ...homes.map((h) => [h, '~'])].reduce((out, pair) => replaceFolder(out, pair), s);
   return sarif(result.findings, { shorten, tidy, minSeverity });
 }
 
@@ -107,8 +107,13 @@ function both(dir) {
 
 const inside = (dir, p) => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
 
-function replaceFolder(text, [dir, short]) {
+/** Windows also takes forward slashes, doubled ones and any case. */
+export function replaceFolder(text, [dir, short], windows = path.sep === '\\') {
   if (dir === path.parse(dir).root) return text;
+  if (windows) {
+    const parts = dir.split(/[\\/]+/).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    return text.replace(new RegExp(`${parts.join('[\\\\/]+')}(?![\\w-])`, 'giu'), () => short);
+  }
   return text.split(dir).reduce((out, rest) => out + (/^[\w-]/.test(rest) ? dir : short) + rest);
 }
 

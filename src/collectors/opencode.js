@@ -1,32 +1,33 @@
 // OpenCode, versions 1 and 2, which name some settings differently. Locations follow
 // opencode.ai/docs and the source in github.com/anomalyco/opencode.
 import path from 'node:path';
-import { readJson, readText, readTree, isDir, listDir, exists, coversHome, sha256 } from '../util.js';
-import { makeItem, mcpServerItems, skillItems, skillItem, markdownItems, instructionItems, keepAll } from '../inventory.js';
+import { readJson, readText, readTree, isDir, listDir, exists, coversHome, outside, sha256, add } from '../util.js';
+import { makeItem, mcpServerItems, skillItems, skillItem, markdownItems, instructionItems, namedOnly, keepAll } from '../inventory.js';
 import { above } from '../instructions.js';
 import { frontMatter } from '../yaml.js';
 import { inside } from './plugin.js';
-import { matches, oauthSecrets, programOf, SOME, verdict } from './allow.js';
+import { matches, oauthSecrets, programOf, SOME, tooMuch, verdict } from './allow.js';
 
 const CLIENT = 'opencode';
 const CONFIGS = ['opencode.json', 'opencode.jsonc'];
 const MD = /\.md$/;
 const CODE = /\.[cm]?[jt]s$/;
 const MAX_TEXT = 1024 * 1024;
+const MAX_MATCH = 50_000_000; // characters of patterns times files
 const FIRST = { bash: 'shell', write: 'edit', patch: 'edit', task: 'subagent' }; // names in version 1
 const object = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const list = (v) => (Array.isArray(v) ? v : []);
 const strings = (v) => list(v).filter((x) => typeof x === 'string');
 
 export function collectOpencode({ home, projects, folders, platform, opencodeConfig, opencodeFile }) {
-  const out = { home, items: [], settings: [], sources: [], unreadable: [], instructions: [] };
+  const out = { home, items: [], settings: [], sources: [], unreadable: [], instructions: [], done: new Set(), files: new Map() };
   const user = { client: CLIENT, scope: 'user', project: null };
 
   const system = platform === 'darwin' ? '/Library/Application Support/opencode' : platform === 'win32' ? 'C:\\ProgramData\\opencode' : '/etc/opencode';
   addFolder(out, system, { ...user, scope: 'managed' });
   const own = opencodeConfig ?? path.join(home, '.config', 'opencode');
   addFolder(out, own, user);
-  out.items.push(...instructionItems(own, ['AGENTS.md'], user));
+  add(out.items, instructionItems(own, ['AGENTS.md'], user));
   if (opencodeFile) addConfig(out, path.resolve(opencodeFile), user);
   // Settings one person keeps for one project.
   for (const e of listDir(path.join(own, 'project'))) addFolder(out, path.join(own, 'project', e.name), user);
@@ -39,9 +40,9 @@ export function collectOpencode({ home, projects, folders, platform, opencodeCon
     seen.add(dir);
     const ctx = { client: CLIENT, scope: 'project', project: dir };
     addProject(out, dir, ctx);
-    if (projects.includes(dir)) for (const i of everywhere) out.instructions.push({ ...i, ctx });
+    if (projects.includes(dir)) for (const i of everywhere) out.instructions.push({ ...i, ctx, own: true });
   }
-  for (const i of out.instructions) out.items.push(...named(i, home, folders));
+  for (const i of out.instructions) add(out.items, named(out, i, folders));
   out.items = keepAll(out.items, (f) => path.relative(home, f).split(path.sep).join('/'));
   return out;
 }
@@ -56,10 +57,15 @@ function addFolder(out, dir, ctx) {
   for (const f of CONFIGS) addConfig(out, path.join(dir, f), ctx);
   for (const d of ['agent', 'agents', 'mode', 'modes']) {
     const agents = markdownItems(path.join(dir, d), 'subagent', ctx, '', MD);
-    out.items.push(...agents);
-    for (const a of agents) addRules(out, frontMatter(a.details.text), { ...ctx, source: a.source }, `agent ${a.name}: `);
+    add(out.items, agents);
+    for (const a of agents) {
+      const cfg = frontMatter(a.details.text);
+      const here = { ...ctx, source: a.source };
+      if (cfg?.__parseError && /^(permissions?|tools)\s*:/m.test(a.details.text)) out.unreadable.push(here);
+      addRules(out, cfg, here, `agent ${a.name}: `);
+    }
   }
-  for (const d of ['command', 'commands']) out.items.push(...markdownItems(path.join(dir, d), 'command', ctx, '', MD));
+  for (const d of ['command', 'commands']) add(out.items, markdownItems(path.join(dir, d), 'command', ctx, '', MD));
   for (const d of ['skill', 'skills']) addSkills(out, path.join(dir, d), ctx);
   for (const [d, prefix] of [['plugin', ''], ['plugins', ''], ['tool', 'tool/'], ['tools', 'tool/']]) {
     for (const e of listDir(path.join(dir, d))) addCode(out, path.join(dir, d, e.name), prefix + e.name, ctx);
@@ -68,8 +74,8 @@ function addFolder(out, dir, ctx) {
 
 /** <name>/SKILL.md, or <name>.md. */
 function addSkills(out, dir, ctx) {
-  out.items.push(...skillItems(dir, ctx));
-  for (const e of listDir(dir)) if (MD.test(e.name)) out.items.push(...markdownItems(path.join(dir, e.name), 'skill', ctx, '', MD));
+  add(out.items, skillItems(dir, ctx));
+  for (const e of listDir(dir)) if (MD.test(e.name)) add(out.items, markdownItems(path.join(dir, e.name), 'skill', ctx, '', MD));
 }
 
 /** A plugin or tool is code OpenCode runs, so any change to its files counts. */
@@ -97,7 +103,7 @@ function addConfig(out, file, ctx) {
   const here = { ...ctx, source: file };
 
   const servers = serversOf(cfg.mcp);
-  out.items.push(...mcpServerItems(Object.fromEntries(Object.entries(servers).map(([n, s]) => [n, server(s)])), here));
+  add(out.items, mcpServerItems(Object.fromEntries(Object.entries(servers).map(([n, s]) => [n, server(s)])), here));
 
   for (const [name, c] of Object.entries({ ...object(cfg.command), ...object(cfg.commands) })) addText(out, 'command', name, c?.template, here);
   for (const [name, a] of Object.entries({ ...object(cfg.mode), ...object(cfg.agent), ...object(cfg.agents) })) {
@@ -107,22 +113,25 @@ function addConfig(out, file, ctx) {
   addRules(out, cfg, here, '', Object.keys(servers), oauthSecrets(servers).map(([n, v]) => [n, reference(v)]));
 
   const base = ctx.project ?? path.dirname(file);
-  for (const p of [...strings(cfg.skills), ...strings(object(cfg.skills).paths), ...strings(object(cfg.skills).urls)]) {
+  // A file may name one folder many times.
+  const first = (file) => !out.done.has(`${ctx.project}|${file}`) && out.done.add(`${ctx.project}|${file}`);
+  for (const p of new Set([...strings(cfg.skills), ...strings(object(cfg.skills).paths), ...strings(object(cfg.skills).urls)])) {
     if (/^https?:/i.test(p)) addAddress(out, 'skill', p, here);
     else {
       const dir = path.resolve(base, p.replace(/^~(?=[\\/])/, () => out.home));
-      if (coversHome(dir, out.home)) continue; // far too much to read
-      if (exists(path.join(dir, 'SKILL.md'))) out.items.push(skillItem(dir, path.basename(dir), ctx));
+      if (coversHome(dir, out.home) || !first(dir)) continue; // far too much to read, or read already
+      if (ctx.project && outside(ctx.project, dir)) add(out.items, exists(dir) ? [namedOnly('skill', dir, ctx)] : []);
+      else if (exists(path.join(dir, 'SKILL.md'))) out.items.push(skillItem(dir, path.basename(dir), ctx));
       else addSkills(out, dir, ctx);
     }
   }
-  for (const p of strings(cfg.instructions)) {
+  for (const p of new Set(strings(cfg.instructions))) {
     if (/^https?:/i.test(p)) addAddress(out, 'instructions', p, here);
-    else out.instructions.push({ entry: p, ctx });
+    else out.instructions.push({ entry: p, ctx, file });
   }
   for (const p of [...list(cfg.plugin), ...list(cfg.plugins)]) {
     const [name, options] = Array.isArray(p) ? p : typeof p === 'string' ? [p] : [p?.package, p?.options];
-    if (typeof name === 'string' && name && !/^(-|\*|opencode\.)/.test(name)) addPlugin(out, name, options, here);
+    if (typeof name === 'string' && name && !/^(-|\*|opencode\.)/.test(name)) addPlugin(out, name, options, here, first);
   }
 }
 
@@ -166,33 +175,56 @@ function addAddress(out, kind, address, ctx) {
   out.items.push(makeItem({ ...ctx, kind, name: u.origin + u.pathname, hashInput: { address }, details: { text: '' } }));
 }
 
-function addPlugin(out, name, options, ctx) {
+function addPlugin(out, name, options, ctx, first) {
   const local = /^\.\.?[\\/]/.test(name) || path.isAbsolute(name) || name.startsWith('file://');
   if (local) {
     const full = path.resolve(path.dirname(ctx.source), name.replace(/^file:\/\/(?=\/)/, '').replace(/^\/(?=[A-Za-z]:)/, ''));
-    // A repository must not make a scan read some large folder elsewhere.
-    if (isDir(full) && ctx.project && !inside(ctx.project, full)) out.items.push(makeItem({ ...ctx, kind: 'plugin', name: path.basename(full), details: { installPath: full } }));
+    if (!first(full)) return;
+    if (ctx.project && outside(ctx.project, full)) add(out.items, exists(full) ? [namedOnly('plugin', full, ctx, ctx.source)] : []);
     else if (!coversHome(full, out.home)) addCode(out, full, path.basename(full), ctx);
     return;
   }
-  const [, pkg, version] = name.match(/^(@?[^@]+)@([^@]+)$/) ?? [null, name.replace(/\/\/[^/@]*@/, '//'), null];
-  out.items.push(makeItem({ ...ctx, kind: 'plugin', name: pkg, hashInput: { from: name, options: options ?? null }, details: { version, from: name } }));
+  // An address may hold a password, so only the rest of it is a name.
+  const from = name.replace(/\/\/[^/]*@/g, '//');
+  const [, pkg, version] = (from === name ? name.match(/^(@?[^@]+)@([^@]+)$/) : null) ?? [null, from, null];
+  out.items.push(makeItem({ ...ctx, kind: 'plugin', name: pkg, hashInput: { from: name, options: options ?? null }, details: { version, from } }));
 }
 
 const isFar = (p) => /^~[\\/]/.test(p) || path.isAbsolute(p);
 
-/** Files the "instructions" setting names. Those that other agents list too are left to them. */
-function named({ entry, ctx }, home, folders) {
+/**
+ * Files the "instructions" setting names. Those that other agents list too are left to them.
+ * own: the entry is from the user's settings, which may name any file.
+ */
+function named(out, { entry, ctx, file: from, own }, folders) {
   const far = isFar(entry);
   const base = ctx.project;
   if (!far && !base) return []; // read in each project instead
-  const full = far ? entry.replace(/^~(?=[\\/])/, () => home) : path.join(base, entry);
-  const add = (file) => instructionItems(path.dirname(file), [path.basename(file)], ctx)
-    .map((it) => makeItem({ ...it, name: base && !path.relative(base, file).startsWith('..') ? path.relative(base, file).split(path.sep).join('/') : path.basename(file), hashInput: it.hash }));
-  if (!/[*?]/.test(entry)) return add(full);
-  const parts = (p) => path.normalize(p).split(path.sep);
-  const dirs = far ? [path.dirname(full)] : [base, ...(folders?.get(base) ?? []).map((f) => f.dir)];
-  return dirs.flatMap((dir) => listDir(dir).filter((e) => !e.isDirectory() && matchPath(parts(full), parts(path.join(dir, e.name)))).flatMap((e) => add(path.join(dir, e.name))));
+  const full = far ? entry.replace(/^~(?=[\\/])/, () => out.home) : path.join(base, entry);
+  const kept = (file) => base && !own && outside(base, file);
+  const read = (file) => (kept(file) ? [namedOnly('instructions', file, ctx)] : instructionItems(path.dirname(file), [path.basename(file)], ctx)
+    .map((it) => makeItem({ ...it, name: base && !path.relative(base, file).startsWith('..') ? path.relative(base, file).split(path.sep).join('/') : path.basename(file), hashInput: it.hash })));
+  const star = full.search(/[*?]/);
+  if (star === -1) return exists(full) ? read(full) : [];
+  if (kept(path.dirname(`${full.slice(0, star)}x`))) return [namedOnly('instructions', full, ctx)];
+
+  const files = far ? filesIn([path.dirname(full)]) : out.files.get(base) ?? filesIn([base], folders?.get(base));
+  if (!far) out.files.set(base, files);
+  files.cost = (files.cost ?? 0) + full.length * files.length;
+  if (files.cost > MAX_MATCH) {
+    out.unreadable.push({ ...ctx, source: from });
+    return [];
+  }
+  const pattern = split(full);
+  return files.filter((f) => matches(pattern.at(-1), f.parts.at(-1)) && matchPath(pattern, f.parts)).flatMap((f) => read(f.file));
+}
+
+const split = (p) => path.normalize(p).split(path.sep);
+
+/** Files in dirs, and in folders that findFolders has listed already. */
+function filesIn(dirs, more = []) {
+  const all = [...dirs.map((dir) => ({ dir, files: listDir(dir).filter((e) => !e.isDirectory()).map((e) => e.name) })), ...more];
+  return all.flatMap(({ dir, files }) => [...files].map((f) => path.join(dir, f))).map((file) => ({ file, parts: split(file) }));
 }
 
 /** "**" stands for any number of folders. */
@@ -236,9 +268,11 @@ function addRules(out, cfg, ctx, label = '', servers = [], secrets = []) {
   const say = (r) => `${label}${r.action} ${r.resource}`;
   const shell = allowed('shell', SOME.command);
   const all = shell && allowed(SOME.tool, SOME.tool);
-  const programs = rules.filter((r) => r.action === 'shell' && r.effect === 'allow' && programOf(r.resource))
+  const large = tooMuch(rules.flatMap((r) => [r.action, r.resource]));
+  if (large) out.unreadable.push(ctx);
+  const programs = large ? [] : rules.filter((r) => r.action === 'shell' && r.effect === 'allow' && programOf(r.resource))
     .filter((r) => allowed('shell', r.resource.replace(/\*+$/, SOME.command)) === r);
-  const open = all ? [] : servers.map((n) => [n, allowed(`${n}_${SOME.tool}`, SOME.tool)]).filter(([, r]) => r && r.action !== '*');
+  const open = all || large ? [] : servers.map((n) => [n, allowed(`${n}_${SOME.tool}`, SOME.tool)]).filter(([, r]) => r && r.action !== '*');
   const site = allowed('webfetch', SOME.url);
   const data = verdict({
     all: all ? [`${label}the permission rules allow everything`] : [],

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { readJson, exists, isDir, listDir } from '../util.js';
-import { mcpServerItems, skillItems, markdownItems, instructionItems, hookItems, makeItem } from '../inventory.js';
-import { nearbyItems, linkedItems } from '../instructions.js';
+import { mcpServerItems, skillItems, markdownItems, instructionItems, hookItems, keepAll, makeItem } from '../inventory.js';
+import { above, nearbyItems, linkedItems } from '../instructions.js';
 import { addPluginContents } from './plugin.js';
 
 const CLIENT = 'claude-code';
@@ -69,6 +69,21 @@ export function collectClaudeCode({ home, projects, platform, folders }) {
     out.items.push(...instructionItems(proj, [...FILES, '.claude/CLAUDE.md'], { client: CLIENT, scope: 'project', project: proj }));
     out.items.push(...nearbyItems(proj, FILES, CLIENT, folders));
   }
+  // It also reads .mcp.json in every folder above the one it is started in.
+  const more = new Set([home, ...projects.flatMap((p) => above(p, false))]);
+  for (const dir of more) {
+    if (projects.includes(dir)) continue;
+    const file = path.join(dir, '.mcp.json');
+    const cfg = readJson(file);
+    if (!cfg) continue;
+    seen(file);
+    if (cfg.__parseError) out.unreadable.push({ client: CLIENT, scope: 'project', project: dir, source: file });
+    else out.items.push(...mcpServerItems(cfg.mcpServers, { client: CLIENT, scope: 'project', project: dir, source: file }).map((i) => ({ ...i, track: 'mcp-above' })));
+  }
+  // A plugin may name one server in two files. Which one runs is not certain, so both count.
+  const isPluginServer = (i) => i.kind === 'mcp-server' && i.details.pluginRoot;
+  const servers = keepAll(out.items.filter(isPluginServer), (f) => path.basename(f)).map((i) => (i.name.endsWith(i.details.called) ? i : { ...i, track: 'mcp-above' }));
+  out.items = [...out.items.filter((i) => !isPluginServer(i)), ...servers];
   out.items.push(...linkedItems(out.items.filter((i) => i.kind === 'instructions'), { home, hops: HOPS }));
   return out;
 }

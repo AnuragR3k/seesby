@@ -1,8 +1,8 @@
 // Google Antigravity: the app, the editor and the command line version "agy". Locations
 // follow antigravity.google/docs. It shares ~/.gemini with Gemini CLI.
 import path from 'node:path';
-import { readJson, isDir, listDir, exists, coversHome } from '../util.js';
-import { makeItem, mcpServerItems, skillItems, skillItem, markdownItems, instructionItems, hookItems, keepAll } from '../inventory.js';
+import { readJson, isDir, listDir, exists, coversHome, outside, add } from '../util.js';
+import { makeItem, mcpServerItems, skillItems, skillItem, markdownItems, instructionItems, hookItems, namedOnly, keepAll } from '../inventory.js';
 import { above } from '../instructions.js';
 import { addPluginContents, inside } from './plugin.js';
 import { withArgs } from './kiro.js';
@@ -25,16 +25,16 @@ export function antigravityProjects(home) {
 }
 
 export function collectAntigravity({ home, projects, env }) {
-  const out = { home, items: [], settings: [], sources: [], unreadable: [] };
+  const out = { home, items: [], settings: [], sources: [], unreadable: [], listed: new Map() };
   const user = { client: CLIENT, scope: 'user', project: null };
   const gemini = path.join(home, '.gemini');
   const base = path.join(gemini, 'config');
 
   addSettings(out, settingsFile(home), user);
-  out.items.push(...instructionItems(gemini, NOTES, user));
+  add(out.items, instructionItems(gemini, NOTES, user));
   addFolder(out, base, base, user);
-  out.items.push(...markdownItems(path.join(base, 'global_workflows'), 'command', user, '', MD));
-  for (const d of [path.join(gemini, 'antigravity-cli'), gemini]) out.items.push(...skillItems(path.join(d, 'skills'), user));
+  add(out.items, markdownItems(path.join(base, 'global_workflows'), 'command', user, '', MD));
+  for (const d of [path.join(gemini, 'antigravity-cli'), gemini]) add(out.items, skillItems(path.join(d, 'skills'), user));
   addSidecars(out, path.join(base, 'sidecars'), user);
 
   for (const dir of new Set(projects.filter(isDir).flatMap((p) => [p, ...above(p, true)]))) {
@@ -64,11 +64,11 @@ function addFolder(out, base, top, ctx) {
   if (!isDir(base)) return;
   const mcp = path.join(base, 'mcp_config.json');
   const servers = object(load(out, mcp, ctx)?.mcpServers);
-  out.items.push(...mcpServerItems(servers, { ...ctx, source: mcp }));
+  add(out.items, mcpServerItems(servers, { ...ctx, source: mcp }));
   const secrets = oauthSecrets(servers);
   if (secrets.length) out.settings.push({ ...ctx, source: mcp, data: verdict({ secrets }) });
   addHooks(out, path.join(base, 'hooks.json'), ctx, ctx.project ?? base);
-  out.items.push(...instructionItems(base, NOTES, ctx));
+  add(out.items, instructionItems(base, NOTES, ctx));
   for (const type of Object.keys(ADD)) {
     ADD[type](out, path.join(base, type), ctx);
     addListed(out, type, path.join(base, `${type}.json`), top, ctx);
@@ -77,19 +77,21 @@ function addFolder(out, base, top, ctx) {
 
 /** One folder of each type. Antigravity looks one level deep. */
 const ADD = {
-  rules: (out, dir, ctx) => out.items.push(...flat(dir, 'instructions', ctx, 'rules/')),
-  workflows: (out, dir, ctx) => out.items.push(...flat(dir, 'command', ctx)),
-  skills: (out, dir, ctx) => out.items.push(...(exists(path.join(dir, 'SKILL.md')) ? [skillItem(dir, path.basename(dir), ctx)] : skillItems(dir, ctx))),
+  rules: (out, dir, ctx) => add(out.items, flat(dir, 'instructions', ctx, 'rules/')),
+  workflows: (out, dir, ctx) => add(out.items, flat(dir, 'command', ctx)),
+  skills: (out, dir, ctx) => add(out.items, exists(path.join(dir, 'SKILL.md')) ? [skillItem(dir, path.basename(dir), ctx)] : skillItems(dir, ctx)),
   agents: (out, dir, ctx) => {
-    out.items.push(...flat(dir, 'subagent', ctx));
+    add(out.items, flat(dir, 'subagent', ctx));
     for (const d of [dir, ...listDir(dir).map((e) => path.join(dir, e.name))]) {
-      out.items.push(...markdownItems(path.join(d, 'agent.md'), 'subagent', ctx).filter((it) => exists(it.source)).map((it) => makeItem({ ...it, name: path.basename(d), hashInput: it.hash })));
+      add(out.items, markdownItems(path.join(d, 'agent.md'), 'subagent', ctx).filter((it) => exists(it.source)).map((it) => makeItem({ ...it, name: path.basename(d), hashInput: it.hash })));
     }
   },
   plugins: (out, dir, ctx) => {
     for (const d of [dir, ...listDir(dir).map((e) => path.join(dir, e.name))]) addPlugin(out, d, ctx);
   },
 };
+
+const KIND = { rules: 'instructions', workflows: 'command', skills: 'skill', agents: 'subagent', plugins: 'plugin' };
 
 const flat = (dir, kind, ctx, prefix = '') => (isDir(dir) ? listDir(dir).filter((e) => !e.isDirectory() && e.name !== 'agent.md').map((e) => path.join(dir, e.name)) : [dir])
   .filter((f) => exists(f) && !isDir(f)).flatMap((f) => markdownItems(f, kind, ctx, prefix, MD));
@@ -99,21 +101,38 @@ function addListed(out, type, file, top, ctx, seen = new Set()) {
   if (seen.has(file) || seen.size > 20) return;
   seen.add(file);
   const cfg = load(out, file, ctx);
+  const kept = (p) => ctx.project && outside(ctx.project, p);
+  /** Items in a folder or file. A list may name one many times. */
+  const read = (t) => {
+    if (!exists(t) || coversHome(t, out.home)) return []; // nothing, or far too much to read
+    if (kept(t)) return [namedOnly(KIND[type], t, ctx)];
+    const key = [type, ctx.project, t].join('|');
+    if (!out.listed.has(key)) {
+      const found = { ...out, items: [] };
+      ADD[type](found, t, ctx);
+      out.listed.set(key, found.items);
+    }
+    return out.listed.get(key);
+  };
   const full = (p, from) => path.resolve(from, p.replace(/^~(?=$|[\\/])/, () => out.home));
   for (const e of list(cfg?.entries)) {
     if (typeof e?.path !== 'string') continue;
     const dir = full(e.path, top);
-    if (coversHome(dir, out.home)) continue; // far too much to read
     const only = strings(e.include_only);
     const targets = only.length ? only.flatMap((n) => [path.join(dir, n), path.join(dir, `${n}.md`)]) : [dir];
-    const found = { ...out, items: [] };
-    for (const t of targets) if (exists(t)) ADD[type](found, t, ctx);
-    const off = strings(e.exclude);
-    out.items.push(...found.items.filter((it) => !off.some((n) => path.relative(dir, it.source).split(path.sep).join('/').replace(MD, '').startsWith(n.replace(MD, '')))));
+    const off = strings(e.exclude).map((n) => n.replace(MD, ''));
+    add(out.items, targets.flatMap(read).filter((it) => {
+      const name = path.relative(dir, it.source).split(path.sep).join('/').replace(MD, '');
+      return !off.some((n) => name.startsWith(n));
+    }));
   }
   for (const e of list(cfg?.inherits)) {
     if (typeof e?.path !== 'string') continue;
     const other = full(e.path, top);
+    if (kept(other)) {
+      if (exists(other)) out.items.push(namedOnly(KIND[type], other, ctx));
+      continue;
+    }
     const dir = path.dirname(other);
     addListed(out, type, other, FOLDERS.includes(path.basename(dir)) ? path.dirname(dir) : dir, ctx, seen);
   }
@@ -125,7 +144,7 @@ function addHooks(out, file, ctx, cwd, prefix = '', pluginRoot = undefined) {
   const groups = pluginRoot && cfg?.hooks ? { '': cfg.hooks } : object(cfg);
   for (const [name, hooks] of Object.entries(groups)) {
     if (object(hooks).enabled === false) continue;
-    out.items.push(...hookItems(withArgs(hooks), { ...ctx, source: file, home: out.home, cwd, pluginRoot }, prefix + (name && `${name}/`)));
+    add(out.items, hookItems(withArgs(hooks), { ...ctx, source: file, home: out.home, cwd, pluginRoot }, prefix + (name && `${name}/`)));
   }
 }
 
@@ -153,7 +172,7 @@ function addSidecars(out, dir, ctx, prefix = '') {
     const program = cfg && [cfg.command, cfg.builtin].find((x) => typeof x === 'string' && x);
     if (!program) continue;
     const command = [program, ...strings(cfg.args ?? [])].join(' ');
-    out.items.push(...hookItems({ sidecar: [{ command }] }, { ...ctx, source: file, home: out.home, cwd: path.dirname(file) }, `${prefix}${e.name}/`));
+    add(out.items, hookItems({ sidecar: [{ command }] }, { ...ctx, source: file, home: out.home, cwd: path.dirname(file) }, `${prefix}${e.name}/`));
     const grants = strings(object(cfg.agent_permissions).access_grants ?? []);
     if (grants.length) out.settings.push({ ...ctx, source: file, data: judge({ allow: grants }, out.home) });
   }
@@ -167,7 +186,7 @@ function addSettings(out, file, ctx) {
   out.settings.push({ ...ctx, source: file, data });
   for (const key of ['statusLine', 'title']) {
     const { command, enabled } = object(cfg[key]);
-    if (typeof command === 'string' && enabled !== false) out.items.push(...hookItems({ [key]: [{ command }] }, { ...ctx, source: file, home: out.home }));
+    if (typeof command === 'string' && enabled !== false) add(out.items, hookItems({ [key]: [{ command }] }, { ...ctx, source: file, home: out.home }));
   }
 }
 

@@ -1,5 +1,8 @@
 import path from 'node:path';
-import { sha256, stableStringify, readTree, inModules, commandScripts, readText, listDir, isDir, exists } from './util.js';
+import { sha256, stableStringify, readTree, inModules, commandScripts, readText, realPath, asText, add, listDir, isDir, exists } from './util.js';
+
+const MAX_ENTRIES = 5000;
+const MAX_SAME = 10;
 
 /**
  * Inventory item shape:
@@ -24,31 +27,38 @@ export function makeItem({ client, scope, project = null, kind, name, source, ha
  */
 export function mcpServerItems(servers, ctx) {
   if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return [];
-  return Object.entries(servers).map(([name, cfg]) => {
+  return few(Object.entries(servers)).map(([name, cfg]) => {
     cfg = cfg && typeof cfg === 'object' ? cfg : {};
     const url = cfg.url ?? cfg.serverUrl ?? cfg.httpUrl ?? null;
     const transport = cfg.type ?? cfg.transport ?? (url ? 'http' : 'stdio');
     const details = {
       transport,
       command: typeof cfg.command === 'string' ? cfg.command : null,
-      args: Array.isArray(cfg.args) ? cfg.args.map(String) : [],
+      args: Array.isArray(cfg.args) ? cfg.args.map(asText) : [],
       url: typeof url === 'string' ? url : null,
       env: plainMap(cfg.env),
       headers: plainMap(cfg.headers ?? cfg.http_headers),
-      envVars: Array.isArray(cfg.env_vars) ? cfg.env_vars.map(String) : [],
+      envVars: Array.isArray(cfg.env_vars) ? cfg.env_vars.map(asText) : [],
       disabled: cfg.disabled === true || cfg.enabled === false,
       ...(cfg.trusted === true ? { trusted: true } : {}), // set by the Gemini collector
+      ...(typeof cfg.headersHelper === 'string' ? { headersHelper: cfg.headersHelper } : {}), // a command that Claude Code runs
     };
     // Where it starts, to find its script. Not part of the hash: older scans lack it.
-    const start = { cwd: typeof cfg.cwd === 'string' ? cfg.cwd : null, pluginRoot: ctx.pluginRoot ?? null };
+    const start = { cwd: typeof cfg.cwd === 'string' ? cfg.cwd : null, pluginRoot: ctx.pluginRoot ?? null, called: name };
     return makeItem({ ...ctx, kind: 'mcp-server', name, hashInput: details, details: { ...details, ...start } });
   });
+}
+
+/** Nobody has this many in one file. The scan then says that it could not read the file. */
+function few(list) {
+  if (list.length > MAX_ENTRIES) throw new Error('too many entries');
+  return list;
 }
 
 function plainMap(m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return {};
   const out = {};
-  for (const [k, v] of Object.entries(m)) out[k] = String(v);
+  for (const [k, v] of Object.entries(m)) out[k] = asText(v);
   return out;
 }
 
@@ -73,17 +83,23 @@ export function withServerScripts(it, { home, known = [] }) {
   return { ...it, files: Object.fromEntries(scripts.map((s) => [s.path, s.hash])), details: { ...d, code: scripts.map((s) => ({ path: s.path, text: s.text, type: 'script' })) } };
 }
 
-/** Skills live in <dir>/<name>/SKILL.md. */
-export function skillItems(dir, ctx, prefix = '', depth = 0) {
+/**
+ * Skills live in <dir>/<name>/SKILL.md. opened: how often each folder was opened. Links can
+ * lead to one folder in endless ways, and after a few times it holds nothing new.
+ */
+export function skillItems(dir, ctx, prefix = '', depth = 0, opened = new Map()) {
   const items = [];
   for (const e of listDir(dir)) {
     const full = path.join(dir, e.name);
     if (e.name === '.trash' || !isDir(full)) continue; // .trash holds deleted skills
+    const real = realPath(full);
+    opened.set(real, (opened.get(real) ?? 0) + 1);
+    if (opened.get(real) > MAX_SAME) continue;
     const skillFile = path.join(full, 'SKILL.md');
     const text = readText(skillFile);
     if (text == null) {
       // Container folders (e.g. synced/) may hold skills one level down.
-      if (depth < 3) items.push(...skillItems(full, ctx, prefix + e.name + '/', depth + 1));
+      if (depth < 3) add(items, skillItems(full, ctx, prefix + e.name + '/', depth + 1, opened));
       continue;
     }
     items.push(skillItem(full, prefix + e.name, ctx));
@@ -149,22 +165,27 @@ export function hookItems(hooks, ctx, namePrefix = '') {
   if (!hooks || typeof hooks !== 'object') return items;
   for (const [event, groups] of Object.entries(hooks)) {
     if (!Array.isArray(groups)) continue;
-    groups.forEach((g, gi) => {
-      const list = Array.isArray(g?.hooks) ? g.hooks : [g];
+    few(groups).forEach((g, gi) => {
+      const list = Array.isArray(g?.hooks) ? few(g.hooks) : [g];
       list.forEach((h, hi) => {
         if (!h || typeof h !== 'object') return;
         const command = typeof h.command === 'string' ? h.command : null;
-        const details = { event, matcher: g?.matcher ?? null, type: h.type ?? 'command', command, url: h.url ?? null, ...(['copilot', 'cursor', 'kiro', 'published', 'windsurf'].includes(ctx.client) && h.prompt ? { prompt: String(h.prompt) } : {}) };
+        const details = { event, matcher: g?.matcher ?? null, type: h.type ?? 'command', command, url: h.url ?? null, ...(['copilot', 'cursor', 'kiro', 'published', 'windsurf'].includes(ctx.client) && h.prompt ? { prompt: asText(h.prompt) } : {}) };
+        // Odd values count in the hash, and are text for the rules.
+        const shown = Object.fromEntries(Object.entries(details).map(([k, v]) => [k, v && typeof v === 'object' ? asText(v) : v]));
         // Copilot and VS Code hooks may start in a folder of their own, relative to the project.
         const cwd = ['copilot', 'vscode'].includes(ctx.client) && ctx.project && typeof h.cwd === 'string' ? path.resolve(ctx.project, h.cwd) : ctx.cwd;
         const scripts = command ? commandScripts(command, { ...ctx, cwd }) : [];
         const files = Object.fromEntries(scripts.map((s) => [s.path, s.hash]));
-        items.push(makeItem({ ...ctx, kind: 'hook', name: `${namePrefix}${event}#${gi}.${hi}`, hashInput: details, files, details: { ...details, scripts } }));
+        items.push(makeItem({ ...ctx, kind: 'hook', name: `${namePrefix}${event}#${gi}.${hi}`, hashInput: details, files, details: { ...shown, scripts } }));
       });
     });
   }
   return items;
 }
+
+/** A file or folder outside the project that a file of the project names. It is listed, not read. */
+export const namedOnly = (kind, file, ctx, source = file) => makeItem({ ...ctx, kind, name: path.basename(file), source, hashInput: { installPath: file }, details: { installPath: file, text: '' } });
 
 /** Two files may use one name, such as two lists of servers. Both count. label: how to tell them apart. */
 export function keepAll(items, label) {

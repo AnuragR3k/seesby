@@ -4,11 +4,57 @@ import crypto from 'node:crypto';
 
 export const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
+const MAX_READ = 200 * 1024 * 1024; // a real ~/.claude.json can hold tens of MB
+const MAX_DEPTH = 200;
+
+/** Files that are there but could not be used: too large, or a collector failed on them. See scan.js. */
+export const unread = new Set();
+/** The file read last, to name it when a collector fails. */
+export const reading = { file: null };
+
+/** The text of a file, or null. A device or pipe is not read: it may never end. */
 export function readText(file) {
+  if (unread.has(file)) return null;
   try {
+    const st = fs.statSync(file);
+    if (!st.isFile()) return null;
+    if (st.size > MAX_READ) {
+      unread.add(file);
+      return null;
+    }
+    reading.file = file;
     return fs.readFileSync(file, 'utf8');
   } catch {
     return null;
+  }
+}
+
+/** Text for any value. String() throws for { toString: 1 }. */
+export function asText(v) {
+  try {
+    return String(v);
+  } catch {
+    return JSON.stringify(v);
+  }
+}
+
+/** list.push(...more) fails when more is very long. */
+export function add(list, more) {
+  for (const x of more) list.push(x);
+}
+
+/** Whether p, with links followed, lies outside dir. */
+export function outside(dir, p) {
+  const [from, to] = [dir, p].map(realPath);
+  const rel = path.relative(from, to);
+  return rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel);
+}
+
+export function realPath(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
   }
 }
 
@@ -21,12 +67,25 @@ export function coversHome(p, home) {
 /** Reads JSON, tolerating // comments and trailing commas (VS Code style). */
 export function readJson(file) {
   const text = readText(file);
-  if (text == null) return null;
+  if (text == null) return unread.has(file) ? { __parseError: true } : null;
   try {
-    return parseJson(text);
+    const data = parseJson(text);
+    return tooDeep(data) ? { __parseError: true } : data;
   } catch {
     return { __parseError: true };
   }
+}
+
+/** No real settings file is this deep, and code that calls itself would fail on it. */
+function tooDeep(data) {
+  let level = [data];
+  for (let depth = 0; level.length; depth++) {
+    if (depth > MAX_DEPTH) return true;
+    const next = [];
+    for (const v of level) if (v && typeof v === 'object') for (const x of Object.values(v)) if (x && typeof x === 'object') next.push(x);
+    level = next;
+  }
+  return false;
 }
 
 /** The same for text. Windows editors may put a BOM first. Throws if it is broken. */
@@ -42,25 +101,28 @@ export function parseJson(text) {
 function stripJsonc(text) {
   let out = '';
   let q = false;
+  let comma = ''; // a comma and the space after it, left out before a closing bracket
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (q) {
       out += c;
       if (c === '\\') out += text[++i];
       else if (c === '"') q = false;
-    } else if (c === '"') {
-      q = true;
-      out += c;
     } else if (c === '/' && text[i + 1] === '/') {
       while (i < text.length && text[i] !== '\n') i++;
-      out += '\n';
     } else if (c === '/' && text[i + 1] === '*') {
       i = text.indexOf('*/', i + 2);
       if (i === -1) break;
       i++;
-    } else out += c;
+    } else if (comma && /\s/.test(c)) comma += c;
+    else {
+      out += /[}\]]/.test(c) ? comma.slice(1) : comma;
+      comma = c === ',' ? c : '';
+      if (!comma) out += c;
+      q = c === '"';
+    }
   }
-  return out.replace(/,(\s*[}\]])/g, '$1');
+  return out + comma;
 }
 
 export function exists(p) {
@@ -220,7 +282,7 @@ export function commandScripts(command, { home, project, pluginRoot, cwd = proje
 /** Text from outside, made safe for a terminal: no control or invisible characters. */
 export function cleanName(s, max = 64) {
   const out = String(s).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '?');
-  return out.length > max ? out.slice(0, max - 1) + '…' : out;
+  return out.length > max ? out.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '') + '…' : out;
 }
 
 /** A name without the long ID folders that synced skills sit in. */

@@ -254,8 +254,11 @@ Write down which MCP servers people may use, and put the file in your repository
 ```
 
 Every part is optional. `allow` and `block` hold package, image or host names, without a
-version, and `*` stands for anything. A server is judged by what it runs or connects to,
-never by the name someone gave it, and one that runs two packages needs both on the list.
+version, and `*` stands for anything. A name covers every kind of thing called that; to
+allow only one kind, write `npm:`, `pypi:`, `image:`, `host:` or `program:` before it. A
+server is judged by what it runs or connects to, never by the name someone gave it. One that
+runs two packages needs both on the list, and one that hides what it runs, such as behind a
+Git address, another registry or an option Seesby does not know, counts as not on it.
 `block` wins. Programs on the computer itself, such as `node server.js`, are fine unless
 `localPrograms` is `"block"`. `levels` makes a rule weigh more or less.
 
@@ -320,7 +323,7 @@ as the newest one. `seesby report` takes the option too.
 
 It is off by default because it sends the names and versions of those packages to
 osv.dev, which Google runs. Nothing else is sent, and the names are printed first.
-Packages from a registry you set in the command are not looked up. With `--live-net`,
+Packages from a registry you set in the command or its environment are not looked up. With `--live-net`,
 a server found to be malicious is not started.
 
 ## What it covers
@@ -455,15 +458,20 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
   or address. It lists the others as not known, and never guesses. It counts what servers
   add, not what the agent can do by itself, such as reading your project. It does not
   look at which single tools you switched off.
+- Files outside a project that its OpenCode or Antigravity settings name are listed, not
+  read: a repository should not decide what a scan opens on your computer.
 - The guard is for Claude Code only. It stops tools, not the start of a server: a local one
   already ran its start command when Claude Code opened. It compares settings and local
   scripts, not what a server says or does. An agent that may run any command could also
   approve things or change these files, so it is no sandbox.
+- The guard does not support `CLAUDE_CONFIG_DIR` yet, and blocks MCP tools when it is set.
+- A `block` list alone cannot stop a server whose source has no clear name. `allow` can.
 - A policy covers MCP servers, not skills, plugins or hooks. Only the guard stops a tool;
   a scan just reports. `localPrograms` looks at the program, not at what it does.
 - `--advisories` finds only what someone has reported. It looks at the package a command
   names, not at what that package depends on, and not at containers, programs you
-  installed, or a registry set in `.npmrc`: a private name from there is sent as well.
+  installed, or commands with options it does not know. A registry set in `.npmrc` is not
+  noticed: a private name from there is sent as well.
 - Text rules are pattern matches: they miss things and raise false alarms.
 - `check` does not look inside submodules, or download plugins a marketplace file
   takes from another repository. In a published plugin it follows scripts in the

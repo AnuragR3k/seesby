@@ -1,11 +1,11 @@
 // Kiro, the editor and the command line version, which share their files. Locations
 // follow kiro.dev/docs.
 import path from 'node:path';
-import { readJson, readText, isDir, listDir, exists, coversHome, sha256 } from '../util.js';
+import { readJson, readText, isDir, listDir, exists, coversHome, sha256, add } from '../util.js';
 import { makeItem, mcpServerItems, skillItems, markdownItems, instructionItems, hookItems, keepAll } from '../inventory.js';
 import { frontMatter, readYaml } from '../yaml.js';
 import { addPluginContents, inside } from './plugin.js';
-import { matches, oauthSecrets, programOf, SOME, verdict } from './allow.js';
+import { matches, oauthSecrets, programOf, SOME, tooMuch, verdict } from './allow.js';
 
 const CLIENT = 'kiro';
 const MD = /\.md$/;
@@ -54,15 +54,15 @@ function addFolder(out, base, ctx) {
     const cfg = load(out, file, ctx);
     if (cfg) addHooks(out, cfg.hooks ?? [cfg], { ...ctx, source: file }, `${e.name.replace(/\.(json|kiro\.hook)$/, '')}/`);
   }
-  out.items.push(...markdownItems(path.join(base, 'steering'), 'instructions', ctx, 'steering/', MD));
-  out.items.push(...skillItems(path.join(base, 'skills'), ctx));
-  out.items.push(...markdownItems(path.join(base, 'prompts'), 'command', ctx, '', MD));
-  out.items.push(...markdownItems(path.join(base, 'workflows'), 'command', ctx, 'workflow/', WORKFLOW));
+  add(out.items, markdownItems(path.join(base, 'steering'), 'instructions', ctx, 'steering/', MD));
+  add(out.items, skillItems(path.join(base, 'skills'), ctx));
+  add(out.items, markdownItems(path.join(base, 'prompts'), 'command', ctx, '', MD));
+  add(out.items, markdownItems(path.join(base, 'workflows'), 'command', ctx, 'workflow/', WORKFLOW));
 }
 
 function addServers(out, servers, ctx, prefix = '', data = {}) {
   const all = object(servers);
-  out.items.push(...mcpServerItems(Object.fromEntries(Object.entries(all).map(([name, s]) => [prefix + name, s])), ctx));
+  add(out.items, mcpServerItems(Object.fromEntries(Object.entries(all).map(([name, s]) => [prefix + name, s])), ctx));
   const open = Object.entries(all).filter(([, s]) => s?.disabled !== true && strings(s?.autoApprove).includes('*'));
   const tools = [...(data.tools ?? []), ...open.map(([name]) => `autoApprove is "*": every tool of server "${name}"`)];
   const secrets = oauthSecrets(all);
@@ -85,7 +85,7 @@ function addAgents(out, dir, ctx) {
     out.items.push(makeItem({ ...here, kind: 'subagent', name, hashInput: sha256(prompt === text ? text : `${text}\0${prompt}`), details: { text: prompt.slice(0, 200_000) } }));
     if (!cfg || cfg.__parseError) continue;
     const label = `agent ${name}: `;
-    const data = judge(cfg.permissions, label);
+    const data = judge(cfg.permissions, label, () => out.unreadable.push(here));
     // Version 2 of the command line version.
     const first = strings(cfg.allowedTools);
     data.shell.push(...first.filter((t) => /^(@builtin(\/\*|\/shell)?|shell|execute_bash|execute_cmd)$/.test(t)).map((t) => label + t));
@@ -105,26 +105,26 @@ function promptText(prompt, file, ctx) {
 /** A list of { trigger, matcher, action }, of { when, then } as before, or { event: [{ command }] }. */
 function addHooks(out, hooks, ctx, prefix) {
   const events = new Map();
-  const add = (event, h) => events.set(event, [...(events.get(event) ?? []), h]);
-  if (!Array.isArray(hooks)) for (const [event, own] of Object.entries(object(hooks))) for (const h of list(own)) add(event, h);
+  const put = (event, h) => (events.has(event) ? events.get(event).push(h) : events.set(event, [h]));
+  if (!Array.isArray(hooks)) for (const [event, own] of Object.entries(object(hooks))) for (const h of list(own)) put(event, h);
   for (const h of list(hooks)) {
     if (!h || typeof h !== 'object' || h.enabled === false) continue;
     const event = [h.trigger, h.when?.type].find((x) => typeof x === 'string') ?? 'hook';
     const { command, prompt } = object(h.action ?? h.then);
     const confirm = object(h.confirm).confirmCommand;
     const matcher = strings(h.matcher ?? h.when?.patterns).join(', ') || null;
-    add(event, { matcher, hooks: [{ type: command ? 'command' : 'agent', command, prompt }, ...(typeof confirm === 'string' ? [{ command: confirm }] : [])] });
+    put(event, { matcher, hooks: [{ type: command ? 'command' : 'agent', command, prompt }, ...(typeof confirm === 'string' ? [{ command: confirm }] : [])] });
   }
-  out.items.push(...hookItems(Object.fromEntries(events), { ...ctx, home: out.home, cwd: ctx.project ?? undefined }, prefix));
+  add(out.items, hookItems(Object.fromEntries(events), { ...ctx, home: out.home, cwd: ctx.project ?? undefined }, prefix));
 }
 
 function addPermissions(out, file, ctx) {
   const cfg = load(out, file, ctx, readYaml);
-  if (cfg) out.settings.push({ ...ctx, source: file, data: judge(cfg) });
+  if (cfg) out.settings.push({ ...ctx, source: file, data: judge(cfg, '', () => out.unreadable.push({ ...ctx, source: file })) });
 }
 
-/** "deny" wins over "ask", and "ask" over "allow". The order does not count. */
-function judge(cfg, label = '') {
+/** "deny" wins over "ask", and "ask" over "allow". The order does not count. cut: called when there are too many rules to check each. */
+function judge(cfg, label, cut) {
   const { rules, policies } = object(cfg);
   const all = list(rules).filter((r) => typeof r?.capability === 'string')
     .map((r) => ({ capability: r.capability, match: r.match == null ? ['*'] : strings(r.match), exclude: strings(r.exclude), effect: r.effect }));
@@ -140,7 +140,9 @@ function judge(cfg, label = '') {
   const tools = allowed('mcp', 'zq9/w');
   const whole = shell && tools;
   const site = allowed('web_fetch', SOME.url);
-  const programs = all.filter((r) => r.effect === 'allow' && ['shell', 'builtin', 'all'].includes(r.capability)).flatMap((r) => r.match)
+  const large = tooMuch(all.flatMap((r) => [r.capability, ...r.match, ...r.exclude]));
+  if (large) cut();
+  const programs = large ? [] : all.filter((r) => r.effect === 'allow' && ['shell', 'builtin', 'all'].includes(r.capability)).flatMap((r) => r.match)
     .filter((m) => programOf(m) && allowed('shell', m.replace(/\*+$/, SOME.command)));
   return verdict({
     all: whole ? [`${label}${shell.policy ? 'policies has "allow-all"' : 'the permission rules allow every command and MCP tool'}`] : [],
@@ -165,7 +167,7 @@ function addPower(out, root, ctx) {
     rules: ['dev.kiro/steering'], ruleExt: MD, mapHooks: withArgs,
     mapServer: (s) => (s?.extensions?.['dev.kiro']?.disabled === true ? { ...s, disabled: true } : s),
   });
-  out.items.push(...instructionItems(root, ['POWER.md', 'dev.kiro/INSTRUCTIONS.md'], ctx, `${name}/`));
+  add(out.items, instructionItems(root, ['POWER.md', 'dev.kiro/INSTRUCTIONS.md'], ctx, `${name}/`));
 }
 
 /** Hooks of the Agent Plugins standard name a program and its arguments apart. */

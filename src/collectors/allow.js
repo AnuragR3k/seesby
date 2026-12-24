@@ -1,7 +1,7 @@
 // What the allow rules of an agent add up to, for agents that match with "*".
 import { coversHome } from '../util.js';
 
-/** "*" stands for any text. Two pointers, so a pattern made to be slow is not. */
+/** "*" stands for any text. Two pointers, so many stars do not make it slow. */
 export function matches(pattern, text) {
   let [p, t, star, mark] = [0, 0, -1, 0];
   while (t < text.length) {
@@ -13,6 +13,9 @@ export function matches(pattern, text) {
   while (pattern[p] === '*') p++;
   return p === pattern.length;
 }
+
+/** Rules are compared with each other. Past this, a made-up file could stall a scan. */
+export const tooMuch = (patterns) => patterns.reduce((n, p) => n + p.length + 10, 0) > 30_000;
 
 // Stand for a tool, command, server or address nobody has a rule for.
 export const SOME = { command: 'zq9 w', tool: 'zq9_w', url: 'https://zq9.example/w' };

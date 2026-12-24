@@ -23,6 +23,7 @@ export function itemParts(it) {
       ['type', hash(d.transport)],
       ['on or off', hash(!!d.disabled)],
       ['trust', hash(!!d.trusted)],
+      ...(d.headersHelper ? [['headers helper', both(redact(d.headersHelper), d.headersHelper)]] : []),
       ...each('env', d.env),
       ...each('header', d.headers),
       ...(d.envVars ?? []).map((k) => [`env ${k} passed on`, '']),

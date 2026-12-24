@@ -91,7 +91,14 @@ export function parseYaml(text) {
       for (const open = openBrackets(); !open(own.at(-1)); own.push(lines[at++])) if (at >= lines.length) throw new Error('bracket');
       return flow(own.join('\n'), depth);
     }
-    if (/^["']/.test(first)) return scalar(first);
+    if (/^["']/.test(first)) {
+      const own = [first];
+      for (let l = first; closing(l, 0) === -1; own.push(l.slice(1))) {
+        if (at >= lines.length) throw new Error('quote');
+        l = first[0] + lines[at++].trim();
+      }
+      return scalar(own.join(' '));
+    }
     const own = [plain(first)];
     while (at < lines.length && lines[at].trim() && indentOf(lines[at]) > indent && !/^\s*#/.test(lines[at])) {
       if (keyEnd(lines[at].trim()) !== -1) throw new Error('indent');
@@ -109,12 +116,14 @@ export function parseYaml(text) {
 
 // Defined, not assigned: a key may be called __proto__.
 const put = (o, k, value) => Object.defineProperty(o, String(k), { value, enumerable: true, writable: true, configurable: true });
-const plain = (s) => s.replace(/(^|\s)#.*$/, '').trimEnd();
+const plain = (s) => s.replace(/(^|\s)#.*/, '').trimEnd();
 
 /** Where the ":" after a key is, or -1. */
 function keyEnd(line) {
-  const quoted = /^["']/.test(line) ? closing(line, 0) : -1;
-  if (quoted !== -1) return line.slice(quoted + 1).trimStart()[0] === ':' ? line.indexOf(':', quoted) : -1;
+  if (/^["']/.test(line)) {
+    const end = closing(line, 0);
+    return end !== -1 && line.slice(end + 1).trimStart()[0] === ':' ? line.indexOf(':', end) : -1;
+  }
   return /^[[{]/.test(line) ? -1 : line.search(/:(\s|$)/);
 }
 
@@ -174,8 +183,8 @@ function flow(s, depth) {
       return v;
     }
     const from = i;
-    while (i < s.length && !stop(s[i], s[i + 1])) i++;
-    return scalar(plain(s.slice(from, i).trim()));
+    while (i < s.length && !stop(s[i], s[i + 1]) && !(s[i] === '#' && /\s/.test(s[i - 1] ?? ' '))) i++;
+    return scalar(s.slice(from, i).trim());
   };
   const any = (d) => {
     if (d > MAX_DEPTH) throw new Error('depth');

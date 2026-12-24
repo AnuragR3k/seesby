@@ -1,5 +1,5 @@
 // A company's own rules: which MCP servers are allowed, and how much each rule weighs.
-import { commandSources } from './advisories.js';
+import { commandSources, program, pypiName, splitWords } from './advisories.js';
 import { RULES, SEVERITIES, finding } from './rules.js';
 import { cleanName } from './util.js';
 
@@ -8,6 +8,8 @@ export class PolicyError extends Error {}
 export const POLICY_FILE = '.github/seesby-policy.json';
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+// A name may say what it is: a package, an image, a host or a program.
+const KIND = /^(?:(npm|pypi|image|host|program):)?(.*)$/s;
 const KEYS = ['allow', 'block', 'localPrograms', 'levels', 'message'];
 
 /** Reads a policy. A mistake stops everything: a rule that is skipped in silence protects nobody. */
@@ -27,8 +29,11 @@ export function readPolicy(text, name = POLICY_FILE) {
   for (const k of ['allow', 'block']) {
     if (d[k] === undefined) continue;
     if (!Array.isArray(d[k]) || d[k].some((x) => typeof x !== 'string' || !x.trim())) no(`"${k}" must be a list of names.`);
-    const odd = d[k].find((x) => /\s|:\/\/|^npx$|^uvx$/.test(x.trim()) || /.@/.test(x));
-    if (odd) no(`"${k}" has "${cleanName(odd, 200)}". Write only a package, image or host name, without a version or https://.`);
+    const odd = d[k].find((x) => {
+      const name = x.trim().toLowerCase().match(KIND)[2];
+      return !name || /\s|:\/\/|.@/.test(name) || /^(npx|uvx)$/.test(name) || (/:[^/]*$/.test(name) && !/^[\da-f:]+$/.test(name));
+    });
+    if (odd) no(`"${k}" has "${cleanName(odd, 200)}". Write only a package, image or host name, without a version, a port or https://.`);
   }
   if (d.localPrograms !== undefined && !['allow', 'block'].includes(d.localPrograms)) no('"localPrograms" must be "allow" or "block".');
   if (d.message !== undefined && typeof d.message !== 'string') no('"message" must be text.');
@@ -40,11 +45,24 @@ export function readPolicy(text, name = POLICY_FILE) {
   return { allow: d.allow?.map(pattern), block: (d.block ?? []).map(pattern), local: d.localPrograms ?? 'allow', levels: d.levels ?? {}, message: d.message?.trim() ?? '' };
 }
 
-/** "@corp/*" and the like, as a test. The star is the only special sign. */
-function pattern(s) {
-  const parts = s.trim().toLowerCase().split(/\*+/);
-  return (name) => {
-    const n = name.toLowerCase();
+const KINDS = { npm: 'package', pypi: 'package', image: 'image', host: 'address', program: 'local program' };
+const imageName = (s) => s.replace(/^docker\.io\//, '').replace(/^library\//, '');
+
+/** "@corp/*", "npm:left-pad" and the like, as a test of an identity. */
+function pattern(entry) {
+  const [, kind, text] = entry.trim().toLowerCase().match(KIND);
+  const plain = star(imageName(text));
+  const python = star(pypiName(text));
+  return (id) => {
+    if (id.name === null || (kind && (KINDS[kind] !== id.what || (id.ecosystem && id.ecosystem.toLowerCase() !== kind)))) return false;
+    return (id.ecosystem === 'PyPI' ? python : plain)(id.name.toLowerCase());
+  };
+}
+
+/** The star is the only special sign. */
+function star(s) {
+  const parts = s.split(/\*+/);
+  return (n) => {
     if (parts.length === 1) return n === parts[0];
     const last = parts.at(-1);
     if (!n.startsWith(parts[0])) return false;
@@ -60,25 +78,72 @@ function pattern(s) {
 
 // Programs that only pass everything on to the address they are given.
 const BRIDGES = new Set(['mcp-remote', 'supergateway', 'mcp-proxy', 'fastmcp-remote']);
-const base = (w) => w.split(/[\\/]/).pop().replace(/\.(cmd|exe)$/i, '').toLowerCase();
 
 function hostOf(url) {
   try {
-    return new URL(url).hostname.replace(/^\[|\]$/g, '') || null;
+    const host = new URL(url).hostname.replace(/^\[|\]$/g, '');
+    return /[${}]/.test(host) ? null : host || null;
   } catch {
     return null;
   }
 }
 
-/** The image in "docker run ...". Options take a value unless they are known not to. */
+const DOCKER_FLAGS = new Set('detach disable-content-trust help init interactive no-healthcheck no-hosts oom-kill-disable privileged publish-all quiet read-only replace rm rmi sig-proxy tls-verify tty use-api-socket'.split(' '));
+const DOCKER_VALUES = new Set('add-host annotation attach blkio-weight cap-add cap-drop cgroup-parent cgroupns cidfile config context cpu-period cpu-quota cpu-rt-period cpu-rt-runtime cpu-shares cpus cpuset-cpus cpuset-mems detach-keys device device-cgroup-rule dns dns-option dns-search domainname entrypoint env env-file expose gpus group-add health-cmd health-interval health-retries health-start-interval health-start-period health-timeout host hostname ip ip6 ipc isolation label label-file link link-local-ip log-driver log-level log-opt mac-address memory memory-reservation memory-swap memory-swappiness mount name net net-alias network network-alias oom-score-adj pid pids-limit platform publish pull restart runtime secret security-opt shm-size stop-signal stop-timeout storage-opt sysctl tmpfs ulimit user userns uts volume volume-driver volumes-from workdir'.split(' '));
+
+/** The image in "docker run ...", or null when an option leaves doubt about which word it is. */
 function imageOf(args) {
-  const at = args.findIndex((a) => a === 'run' || a === 'create');
-  if (at === -1) return null;
-  for (let i = at + 1; i < args.length; i++) {
-    if (!args[i].startsWith('-')) return args[i].replace(/^docker\.io\//, '').replace(/@.*$/, '').replace(/:[^/:]*$/, '');
-    if (!args[i].includes('=') && !/^(-[itdPq]+|--(rm|init|interactive|tty|detach|privileged|read-only|quiet|publish-all|no-healthcheck|oom-kill-disable))$/.test(args[i])) i++;
+  let run = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a.startsWith('--') && a.length > 2) {
+      const [name, inline] = a.slice(2).split(/=(.*)/s);
+      if (inline !== undefined || DOCKER_FLAGS.has(name)) continue;
+      if (!DOCKER_VALUES.has(name)) return null;
+      i++;
+    } else if (/^-[^-]/.test(a)) {
+      // Letters may stand together, and the first that takes a value takes the rest: -itv/a:/b.
+      if (/^-[itdPqD]*[aceHhlmpuvw]$/.test(a)) i++;
+      else if (!/^-[itdPqD]*([aceHhlmpuvw].*)?$/s.test(a)) return null;
+    } else if (!run) {
+      if (a === 'container' || a === 'image') continue;
+      if (a !== 'run' && a !== 'create') return null;
+      run = true;
+    } else return a === '--' ? null : imageName(a.replace(/@.*$/, '').replace(/:[^/:]*$/, '')).toLowerCase();
   }
   return null;
+}
+
+const SHELL = /^(ba|z|da|k|fi)?sh$/;
+
+/** The commands inside bash -c "..." or cmd /c ..., or null when this is no such wrapper. */
+function wrapped([command, ...args]) {
+  const name = program(command);
+  if (name === 'cmd') {
+    const at = args.findIndex((a) => /^\/[ck]$/i.test(a));
+    return at === -1 ? null : split(args.slice(at + 1).join(' '));
+  }
+  const at = SHELL.test(name) ? args.findIndex((a) => /^-[a-z]*c$/.test(a)) : -1;
+  return at === -1 || !args[at + 1] ? null : split(args[at + 1]);
+}
+const split = (text) => (/[`(]/.test(text) ? null : text.split(/[;&|\n]+/).map((t) => splitWords([t])).filter((w) => w.length));
+
+/** What one command runs. Everything it names counts, and null stands for what cannot be named. */
+function commandIds(words, env, depth = 0) {
+  const inner = depth < 5 ? wrapped(words) : null;
+  if (inner?.length) return inner.flatMap((w) => commandIds(w, env, depth + 1));
+  const name = program(words[0]);
+  if (/[${}]/.test(name)) return [{ what: 'local program', name: null }];
+
+  const all = splitWords(words);
+  const packages = commandSources(words, env).map((p) => ({ what: 'package', name: p?.name ?? null, ecosystem: p?.ecosystem }));
+  const images = all.flatMap((w, i) => (['docker', 'podman'].includes(program(w)) && (i === 0 || all[i + 1] === 'run') ? [{ what: 'image', name: imageOf(all.slice(i + 1)) }] : []));
+  const addresses = packages.some((p) => BRIDGES.has(p.name)) ? all.flatMap((w) => w.match(/https?:\/\/[^\s"']+/gi) ?? []).map((u) => ({ what: 'address', name: hostOf(u.replace(/\}$/, '')) })) : [];
+  // A bridge that names neither an address nor another package goes somewhere we cannot see.
+  if (packages.some((p) => BRIDGES.has(p.name)) && !addresses.length && packages.length === 1 && !images.length) addresses.push({ what: 'address', name: null });
+  // npx, uvx and docker are judged by what they run, everything else also by its own name.
+  const runs = commandSources([words[0], ...words.slice(1).map((w) => (/\s/.test(w) ? '-' : w))]).length && ['npx', 'bunx', 'pnpx', 'npm', 'pnpm', 'yarn', 'bun', 'uvx', 'uv', 'pipx'].includes(name);
+  return [...(runs || ['docker', 'podman'].includes(name) ? [] : [{ what: 'local program', name }]), ...images, ...packages, ...addresses];
 }
 
 /**
@@ -87,28 +152,23 @@ function imageOf(args) {
  */
 export function identities(item) {
   const d = item.details;
-  if (d.url) return [{ what: 'address', name: hostOf(d.url) }];
-  if (!d.command) return [{ what: 'address', name: null }];
-  const words = [d.command, ...d.args];
-  const packages = commandSources(words);
-  if (packages.length) {
-    const bridged = packages.some((p) => BRIDGES.has(p?.name)) ? words.filter((w) => /^https?:\/\//i.test(w)).map((w) => ({ what: 'address', name: hostOf(w) })) : [];
-    return [...packages.map((p) => ({ what: 'package', name: p?.name ?? null })), ...bridged];
-  }
-  const program = base(d.command);
-  if (['docker', 'podman'].includes(program)) return [{ what: 'image', name: imageOf(d.args) }];
-  return [{ what: 'local program', name: program }];
+  const all = [
+    ...(d.command ? commandIds([d.command, ...d.args], d.env) : []),
+    ...(d.url || !d.command ? [{ what: 'address', name: d.url ? hostOf(d.url) : null }] : []),
+    ...(d.headersHelper ? commandIds([d.headersHelper].flatMap((w) => splitWords([w])), {}) : []),
+  ];
+  return [...new Map(all.map((id) => [JSON.stringify(id), id])).values()];
 }
 
-/** Servers the policy does not want. Off is fine: a server that is switched off is not used. */
+/** Servers the policy does not want. One that is switched off is not used, but Claude Code does not know that setting. */
 export function checkPolicy(item, policy) {
-  if (item.kind !== 'mcp-server' || item.details.disabled) return [];
+  if (item.kind !== 'mcp-server' || (item.details.disabled && item.client !== 'claude-code')) return [];
   const all = identities(item);
-  const say = (rule, id, why) => [finding(rule, item, `${id.name ? `The ${id.what} ${cleanName(id.name, 200)}` : `Its ${id.what} has no name that could be on a list`}${why}.${policy.message ? ` ${cleanName(policy.message, 300)}` : ''}`)];
-  const listed = (tests, id) => id.name !== null && tests.some((t) => t(id.name));
+  const say = (rule, id, why) => [finding(rule, item, `${id.name ? `The ${id.what} ${cleanName(id.name, 200)}` : `It runs or reaches something (${id.what}) that cannot be named for sure, so it cannot be on a list`}${why}.${policy.message ? ` ${cleanName(policy.message, 300)}` : ''}`)];
+  const listed = (tests, id) => tests.some((t) => t(id));
   const blocked = all.find((id) => listed(policy.block, id));
   if (blocked) return say('SL091', blocked, ' is blocked');
-  const missing = all.find((id) => (id.what === 'local program' ? policy.local === 'block' && !listed(policy.allow ?? [], id) : policy.allow && !listed(policy.allow, id)));
+  const missing = all.find((id) => (id.what === 'local program' && id.name !== null ? policy.local === 'block' && !listed(policy.allow ?? [], id) : policy.allow && !listed(policy.allow, id)));
   return missing ? say('SL090', missing, missing.name ? ' is not on the list' : '') : [];
 }
 

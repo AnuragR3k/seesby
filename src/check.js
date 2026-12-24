@@ -146,6 +146,8 @@ export function check({ cwd = process.cwd(), base, event, policy } = {}) {
       changed,
       removed: [...before.items].filter(([id]) => !after.items.has(id)).map(([, it]) => local(it)),
       findings: after.findings.filter((f) => !known.has(key(f)))
+        // The agent may read what Seesby cannot, so a file broken by this change does not pass.
+        .map((f) => (f.rule === 'SL050' && !rules?.levels.SL050 ? { ...f, severity: 'high' } : f))
         .map((f) => ({ ...f, source: rel(f.source), project: rel(f.project), detail: tidy(f.detail) }))
         .sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.rule.localeCompare(b.rule)),
       notFullySearched: after.cut,

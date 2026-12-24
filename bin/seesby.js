@@ -275,7 +275,7 @@ async function main() {
     o = parseArgs(process.argv.slice(2));
   } catch (e) {
     process.stderr.write(e.message + '\n\n' + HELP);
-    return process.argv[2] === 'guard' ? 2 : 1; // for Claude Code, 1 would let the tool run
+    return process.argv.includes('guard') ? 2 : 1; // for Claude Code, 1 would let the tool run
   }
   if (o.version) {
     process.stdout.write(VERSION + '\n');

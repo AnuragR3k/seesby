@@ -334,3 +334,15 @@ test('a pull request that edits the script of a server is stopped', (t) => {
   assert.deepEqual(rules(r), ['SL040']);
   assert.equal(action(x, event).status, 1);
 });
+
+test('a settings file that a change breaks does not pass', (t) => {
+  const x = repo(t);
+  x.write('.codex/config.toml', 'model = "a"');
+  x.save();
+  x.git('checkout', '-q', '-b', 'broken');
+  x.write('.codex/config.toml', 'model = "a');
+  x.save();
+  const r = check({ cwd: x.dir });
+  assert.deepEqual(r.findings.map((f) => [f.rule, f.severity]), [['SL050', 'high']]);
+  assert.match(checkText(r), /Stopped/);
+});

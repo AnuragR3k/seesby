@@ -153,7 +153,6 @@ function applyJson(text, m, { to }) {
 // ---------- TOML: only text values on one line ----------
 
 function locateToml(text, keys) {
-  if (text.includes('\\"""')) throw new EditError(UNSURE); // toml.js would end such a text too early
   const lists = new Map(); // how often each [[name]] was seen
   const seen = new Set();
   const full = (names) => names.reduce((out, k) => {

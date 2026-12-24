@@ -13,8 +13,9 @@ export const setup = (command = 'seesby guard') => ({ hooks: { PreToolUse: [{ ma
 const norm = (s) => s.replace(/[^a-zA-Z0-9_-]/g, '_');
 /** What the tools of a server start with. A plugin's server is called "plugin@market/server" here. */
 function toolPrefix(item) {
-  const m = item.details.pluginRoot && item.name.match(/^(.+?)(?:@[^/]*)?\/(.+)$/s);
-  return `mcp__${norm(m ? `plugin_${m[1]}_${m[2]}` : item.name)}__`;
+  const name = item.details.called ?? item.name;
+  const m = item.details.pluginRoot && name.match(/^(.+?)(?:@[^/]*)?\/(.+)$/s);
+  return `mcp__${norm(m ? `plugin_${m[1]}_${m[2]}` : name)}__`;
 }
 
 const within = (dir, p) => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
@@ -30,14 +31,18 @@ export function judge(input, { policy, projectDir, ...opts } = {}) {
   // An agent may be working in a subfolder, and the settings are at the top.
   const here = [projectDir, input.cwd].filter((d) => typeof d === 'string' && path.isAbsolute(d)).map((d) => path.resolve(d));
   if (!here.length) throw new GuardError('Claude Code did not say which folder it works in.');
+  if ((opts.env ?? process.env).CLAUDE_CONFIG_DIR) throw new GuardError('CLAUDE_CONFIG_DIR is set, and Seesby cannot read settings kept there yet.');
   const r = scan({ ...opts, cwd: here[0], projects: here, allProjects: false, saveState: false });
+
+  const broken = r.findings.find((f) => f.rule === 'SL050' && f.client === 'claude-code');
+  if (broken) throw new GuardError(`It cannot read ${cleanName(broken.source ?? 'a settings file', 400)}, which may name other servers.`);
 
   const servers = r.items.filter((i) => i.client === 'claude-code' && i.kind === 'mcp-server' && (!i.project || here.some((d) => within(path.resolve(i.project), d))) && tool.startsWith(toolPrefix(i)));
   if (!servers.length) return { decision: 'ask', reason: `Seesby found no settings for the server behind ${cleanName(tool, 200)}, so it cannot check it. This is normal for connectors of your Claude account.` };
 
   // Two servers may share a name, and which one runs is not certain here. All must be fine.
   for (const it of servers) {
-    const [f] = policy ? checkPolicy({ ...it, details: { ...it.details, disabled: false } }, policy) : [];
+    const [f] = policy ? checkPolicy(it, policy) : [];
     if (f) return { decision: 'deny', reason: `Seesby: ${f.title}. ${f.detail}` };
   }
   if (r.drift.baseline) return { decision: 'ask', reason: 'Seesby has no saved scan to compare with. Run "seesby scan" once in a terminal.' };
