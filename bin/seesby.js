@@ -20,6 +20,7 @@ import { VetError } from '../src/registry.js';
 import { UnpackError } from '../src/unpack.js';
 import { vetBlocks, vetJson, vetText } from '../src/vet-report.js';
 import { GuardError, answer, judge, setup } from '../src/guard.js';
+import { noteStop, readStops, stopsText } from '../src/guard-log.js';
 import { VERSION, cleanName, shortName, tilde } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
 
@@ -37,7 +38,7 @@ Usage:
   seesby check [--base <commit>]
   seesby report [scan.json...] [--for <name>] [--by <name>]
   seesby catalog [share <name> | use <name>] [--write]
-  seesby guard [--policy <file>]
+  seesby guard [log | try <command>] [--policy <file>]
   seesby send <address> [--name <name>]
   seesby rules
 
@@ -67,8 +68,11 @@ seesby catalog shows the MCP servers your team approved, kept in one shared file
 and password left out. "use" adds one from the list to this project. Both only show
 what they would do, unless you add --write.
 
-seesby guard makes Claude Code ask Seesby before each MCP tool runs, and stops
-servers you have not approved. Run it in a terminal to see how to turn it on.
+seesby guard makes Claude Code ask Seesby before it runs a tool. It stops MCP servers
+you have not approved, commands that delete your home folder or run hidden code, and
+reading of your keys and passwords. Run it in a terminal to see how to turn it on.
+"guard log" shows what it stopped. "guard try" says what it would answer to a command,
+without running it, such as: guard try "cat ~/.ssh/id_rsa"
 
 seesby report writes a page you can print or hand to someone, from a new scan or
 from files made with scan --json, such as one per developer.
@@ -163,7 +167,7 @@ function parseArgs(argv) {
       if (!o.reason) throw new Error('--reason needs a text');
     } else if (a === '--no-color') o.noColor = true;
     else if (!a.startsWith('-') && !o.cmd) o.cmd = a;
-    else if (!a.startsWith('-') && ['approve', 'accept', 'fix', 'report', 'catalog', 'send', 'vet'].includes(o.cmd)) o.names.push(a);
+    else if (!a.startsWith('-') && ['approve', 'accept', 'fix', 'report', 'catalog', 'send', 'vet', 'guard'].includes(o.cmd)) o.names.push(a);
     else throw new Error(`Unknown option: ${a}`);
   }
   if (o.sarif && o.json) throw new Error('Use --sarif or --json, not both');
@@ -236,12 +240,31 @@ const policyFrom = (file) => (file ? rulesFromFile(file) : savedRules(os.homedir
 
 /** Answers Claude Code, or in a terminal shows how to turn it on. Exit code 2 blocks the tool. */
 function runGuard(o) {
+  const say = (s) => process.stdout.write(s + '\n');
+  const home = os.homedir();
+  const [what, ...rest] = o.names;
+  if (what === 'log' && !rest.length) {
+    say(stopsText(readStops(home)));
+    return 0;
+  }
+  if (what === 'try' && rest.length) {
+    const d = judge({ tool_name: 'Bash', cwd: process.cwd(), tool_input: { command: rest.join(' ') } }, { policy: policyFrom(o.policy) });
+    say(d ? `${d.decision === 'deny' ? 'It would stop this' : 'It would have Claude Code ask you'}: ${d.reason.replace(/^Seesby: /, '')}` : 'It has nothing against this. Claude Code\'s own rules decide.');
+    return 0;
+  }
+  if (what) {
+    process.stderr.write(`Use: ${COMMAND} guard, guard log, or guard try "<command>"\n`);
+    return 2;
+  }
   if (process.stdin.isTTY) {
-    process.stdout.write(`seesby guard stops Claude Code from using an MCP server you have not approved.\n\n1. npm install -g seesby\n2. seesby scan        (what is there now counts as approved)\n3. Add this to ~/.claude/settings.json:\n\n${JSON.stringify(setup(), null, 2)}\n`);
+    process.stdout.write(`seesby guard stops Claude Code from using an MCP server you have not approved, from\nreading your keys and passwords, and from running commands that delete your home\nfolder or run hidden code.\n\n1. npm install -g seesby\n2. seesby scan        (what is there now counts as approved)\n3. Add this to ~/.claude/settings.json:\n\n${JSON.stringify(setup(), null, 2)}\n`);
     return 0;
   }
   try {
-    const out = answer(judge(JSON.parse(fs.readFileSync(0, 'utf8')), { policy: policyFrom(o.policy), projectDir: process.env.CLAUDE_PROJECT_DIR }));
+    const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+    const d = judge(input, { policy: policyFrom(o.policy), projectDir: process.env.CLAUDE_PROJECT_DIR });
+    if (d) noteStop(home, input, d);
+    const out = answer(d);
     if (out) process.stdout.write(out + '\n');
     return 0;
   } catch (e) {

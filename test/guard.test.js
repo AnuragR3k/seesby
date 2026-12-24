@@ -155,7 +155,8 @@ test('what it does not know it asks about, and other tools are left alone', (t) 
   m.scan();
   assert.equal(m.ask('mcp__claude_ai_Mail__send').decision, 'ask');
   assert.equal(m.ask('mcp__note__read').decision, 'ask');
-  assert.equal(m.ask('Bash'), null);
+  assert.equal(m.ask('WebSearch'), null);
+  assert.throws(() => m.ask('Bash'), GuardError);
   assert.throws(() => judge({}, {}), GuardError);
   assert.throws(() => judge({ tool_name: 'mcp__a__b' }, {}), GuardError);
 });

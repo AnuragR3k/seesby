@@ -101,8 +101,17 @@ first scan that finds them unchanged, or once you approve them again.
 
 ## Blocking what you have not approved
 
-A scan tells you afterwards. With `seesby guard`, Claude Code asks Seesby before each MCP
-tool runs, and a server that is new or changed since you approved it is stopped:
+A scan tells you afterwards. With `seesby guard`, Claude Code asks Seesby before it runs a
+tool, a command or opens a file:
+
+| | |
+| --- | --- |
+| Stopped | MCP servers that are new or changed since you approved them |
+| Stopped | Reading SSH keys, cloud keys, saved passwords and browser logins, with a file tool or a command |
+| Stopped | Deleting your home folder, a system folder or a disk, and commands hidden with base64 |
+| Stopped | An agent that approves things for itself, or changes what Seesby remembers |
+| You are asked | Reading a `.env` file, and running a script straight from the internet |
+| You are asked | Changing Claude Code's own settings, or files that start by themselves such as `.bashrc` |
 
 ```bash
 npm install -g seesby
@@ -117,7 +126,7 @@ What is there at that first scan counts as approved. Then add this to
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "^mcp__",
+        "matcher": "^(mcp__|(Bash|PowerShell|Monitor|Read|Edit|Write|MultiEdit|NotebookEdit|Grep)$)",
         "hooks": [{ "type": "command", "command": "seesby guard", "timeout": 30, "onFailure": "block" }]
       }
     ]
@@ -125,13 +134,28 @@ What is there at that first scan counts as approved. Then add this to
 }
 ```
 
+With `"matcher": "^mcp__"` it looks at MCP servers only, as before version 0.10.0.
+
+```bash
+seesby guard try "cat ~/.ssh/id_rsa"
+seesby guard log
+```
+
+`try` says what it would answer, without running the command. `log` shows what it stopped or
+asked about on this computer. The log stays in `~/.seesby/guard.log`, with known kinds of
+passwords left out.
+
 To also enforce [your company's rules](#your-companys-own-rules), use the command
 `seesby guard --policy /path/to/policy.json`. A server that is not allowed there is stopped
-even if someone approved it.
+even if someone approved it, and so is opening a file named in `"protectFiles"`.
 
 When Seesby finds nothing wrong, Claude Code's own permission rules decide as before: the
 guard never allows more. If it cannot do its check, the tool is blocked. For a server it
 finds no settings for, such as a connector of your Claude account, it has Claude Code ask you.
+
+It is a net for accidents and simple attacks, not a wall. It reads a command, not what a
+program does once it runs, so a script that an agent writes and then starts can still open
+any file you can. For work you do not trust, use a sandbox or another computer as well.
 
 ## Accepting a warning
 
@@ -286,6 +310,8 @@ runs two packages needs both on the list, and one that hides what it runs, such 
 Git address, another registry or an option Seesby does not know, counts as not on it.
 `block` wins. Programs on the computer itself, such as `node server.js`, are fine unless
 `localPrograms` is `"block"`. `levels` makes a rule weigh more or less.
+`protectFiles`, such as `["customers.csv", "secrets/*"]`, names files that
+[`seesby guard`](#blocking-what-you-have-not-approved) keeps agents out of.
 
 `seesby check` and the GitHub Action find the file on their own. They use the version from
 before the pull request, so a change cannot loosen the rules it is checked with. On a

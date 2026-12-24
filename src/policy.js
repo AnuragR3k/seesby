@@ -11,7 +11,7 @@ export const POLICY_FILE = '.github/seesby-policy.json';
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 // A name may say what it is: a package, an image, a host or a program.
 const KIND = /^(?:(npm|pypi|image|host|program):)?(.*)$/s;
-const KEYS = ['allowCatalog', 'allow', 'block', 'localPrograms', 'levels', 'message'];
+const KEYS = ['allowCatalog', 'allow', 'block', 'localPrograms', 'protectFiles', 'levels', 'message'];
 
 /**
  * Reads a policy. A mistake stops everything: a rule that is skipped in silence protects nobody.
@@ -39,6 +39,7 @@ export function readPolicy(text, name = POLICY_FILE, catalogText = () => null) {
     });
     if (odd) no(`"${k}" has "${cleanName(odd, 200)}". Write only a package, image or host name, without a version, a port or https://.`);
   }
+  if (d.protectFiles !== undefined && (!Array.isArray(d.protectFiles) || d.protectFiles.some((x) => typeof x !== 'string' || !x.trim() || /^[*/\s]*$/.test(x)))) no('"protectFiles" must be a list of file names, such as ["customers.csv", "secrets/*"].');
   if (d.localPrograms !== undefined && !['allow', 'block'].includes(d.localPrograms)) no('"localPrograms" must be "allow" or "block".');
   if (d.message !== undefined && typeof d.message !== 'string') no('"message" must be text.');
   if (d.levels !== undefined && !isObject(d.levels)) no('"levels" must be an object, such as { "SL010": "high" }.');
@@ -57,7 +58,14 @@ export function readPolicy(text, name = POLICY_FILE, catalogText = () => null) {
       throw e instanceof CatalogError ? new PolicyError(e.message) : e;
     }
   }
-  return { catalog, allow: (d.allow ?? (catalog ? [] : undefined))?.map(pattern), block: (d.block ?? []).map(pattern), local: d.localPrograms ?? 'allow', levels: d.levels ?? {}, message: d.message?.trim() ?? '' };
+  return { catalog, allow: (d.allow ?? (catalog ? [] : undefined))?.map(pattern), block: (d.block ?? []).map(pattern), protect: (d.protectFiles ?? []).map(filePattern), local: d.localPrograms ?? 'allow', levels: d.levels ?? {}, message: d.message?.trim() ?? '' };
+}
+
+/** "*.pem", "secrets/*" and the like, as a test of a whole path. A folder protects all that is in it. */
+function filePattern(text) {
+  const p = text.trim().replace(/\\/g, '/').replace(/^\.?\/|\/+$/g, '');
+  const re = new RegExp(`(^|/)${p.split(/\*+/).map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')}(/|$)`, 'i');
+  return (file) => re.test(file);
 }
 
 const KINDS = { npm: 'package', pypi: 'package', image: 'image', host: 'address', program: 'local program' };

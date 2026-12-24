@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `seesby guard` now also looks at commands and files, not only MCP servers. It stops reading
+  of keys and saved passwords, deleting of a home or system folder, hidden commands, and an
+  agent that approves things for itself. It has you decide about `.env` files, scripts run
+  straight from the internet, and changes to settings or files that start by themselves. To
+  use this, put the new `matcher` from the README in your settings.
+- `seesby guard log` shows what it stopped, and `seesby guard try "<command>"` what it would
+  say. A company can name files of its own in `"protectFiles"`.
 - New `seesby vet <package, command, GitHub address or folder>` checks something before you
   install it: known malicious or unsafe versions, names that imitate a well-known package,
   install scripts, risky or scrambled code, a new publisher, and what it gives your agents.

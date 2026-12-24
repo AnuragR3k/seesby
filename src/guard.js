@@ -1,14 +1,17 @@
-// seesby guard: Claude Code runs it before each MCP tool and it answers whether the
-// tool may run. It reads files only: nothing is saved, started or sent.
+// seesby guard: Claude Code runs it before a tool and it answers whether the tool may
+// run. It reads files only: nothing is started or sent.
+import os from 'node:os';
 import path from 'node:path';
 import { checkPolicy } from './policy.js';
 import { scan } from './scan.js';
 import { cleanName, shortName } from './util.js';
+import { GuardError, judgeAction } from './guard-actions.js';
 
-export class GuardError extends Error {}
+export { GuardError };
+const ACTIONS = ['Bash', 'PowerShell', 'Monitor', 'Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Grep'];
 
 /** What to put in ~/.claude/settings.json. onFailure: a hook that breaks or hangs blocks the tool too. */
-export const setup = (command = 'seesby guard') => ({ hooks: { PreToolUse: [{ matcher: '^mcp__', hooks: [{ type: 'command', command, timeout: 30, onFailure: 'block' }] }] } });
+export const setup = (command = 'seesby guard') => ({ hooks: { PreToolUse: [{ matcher: `^(mcp__|(${ACTIONS.join('|')})$)`, hooks: [{ type: 'command', command, timeout: 30, onFailure: 'block' }] }] } });
 
 const norm = (s) => s.replace(/[^a-zA-Z0-9_-]/g, '_');
 /** What the tools of a server start with. A plugin's server is called "plugin@market/server" here. */
@@ -27,6 +30,10 @@ const within = (dir, p) => p === dir || p.startsWith(dir.endsWith(path.sep) ? di
 export function judge(input, { policy, projectDir, ...opts } = {}) {
   if (!input || typeof input !== 'object' || typeof input.tool_name !== 'string') throw new GuardError('Claude Code sent something Seesby does not understand.');
   const tool = input.tool_name;
+  if (ACTIONS.includes(tool)) {
+    if (typeof input.cwd !== 'string' || !path.isAbsolute(input.cwd)) throw new GuardError('Claude Code did not say which folder it works in.');
+    return judgeAction(tool, input.tool_input, { cwd: input.cwd, home: opts.home ?? os.homedir(), protect: policy?.protect, message: policy?.message });
+  }
   if (!tool.startsWith('mcp__')) return null;
   // An agent may be working in a subfolder, and the settings are at the top.
   const here = [projectDir, input.cwd].filter((d) => typeof d === 'string' && path.isAbsolute(d)).map((d) => path.resolve(d));

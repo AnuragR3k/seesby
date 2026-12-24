@@ -1,0 +1,233 @@
+// What "seesby guard" says about commands and files, before Claude Code runs a command or
+// opens a file. It is a net for accidents and simple attacks, not a wall: a program that
+// an agent writes and starts can still do anything that the user can.
+import fs from 'node:fs';
+import path from 'node:path';
+import { PIPE_TO_SHELL } from './text.js';
+import { commands, innerCode, programs } from './shell-words.js';
+import { cleanName, tilde } from './util.js';
+
+export class GuardError extends Error {}
+const MAX_COMMAND = 100_000;
+
+const deny = (reason) => ({ decision: 'deny', reason: `Seesby: ${reason} If the user wants this, they can do it themselves in a terminal. Do not try another way.` });
+const ask = (reason) => ({ decision: 'ask', reason: `Seesby: ${reason}` });
+const worst = (list) => list.find((d) => d?.decision === 'deny') ?? list.find(Boolean) ?? null;
+
+// Files that hold keys and passwords. Paths are compared with "/" and without regard to case.
+const KEYS = [
+  [/(^|\/)\.ssh\/(?!(config|known_hosts|authorized_keys)([\w.-]*)$|[^/]*\.pub$)[^/]+$/i, 'an SSH key'],
+  [/(^|\/)(\.ssh|\.gnupg)\/?$/i, 'the folder with your keys'],
+  [/(^|\/)\.gnupg\/(private-keys|secring|.*\.key$)/i, 'a private key'],
+  [/(^|\/)id_(rsa|dsa|ecdsa|ed25519)(_sk)?$/i, 'an SSH key'],
+  [/(^|\/)\.aws\/(credentials|sso\/cache|cli\/cache)/i, 'your AWS keys'],
+  [/(^|\/)(\.config\/)?gcloud\/(credentials\.db|access_tokens\.db|legacy_credentials|application_default_credentials\.json)/i, 'your Google Cloud keys'],
+  [/(^|\/)\.azure\/(accessTokens|msal_token_cache|service_principal)/i, 'your Azure keys'],
+  [/(^|\/)\.kube\/config$/i, 'the keys of your clusters'],
+  [/(^|\/)\.docker\/config\.json$/i, 'your Docker passwords'],
+  [/(^|\/)[._]netrc$/i, 'saved passwords'],
+  [/(^|\/)\.(git-credentials|pgpass|my\.cnf|pypirc|npmrc|cargo\/credentials(\.toml)?|vault-token|terraform\.d\/credentials[\w.]*)$/i, 'saved passwords or tokens'],
+  [/(^|\/)\.config\/(gh\/hosts\.yml|git\/credentials|op\/)/i, 'saved passwords or tokens'],
+  [/(^|\/)(\.password-store|keyrings|Library\/Keychains)(\/|$)/i, 'your password store'],
+  [/(^|\/)(Login Data|logins\.json|key4\.db|Cookies|cookies\.sqlite)$/i, 'the passwords or cookies of a browser'],
+  [/(^|\/)\.(claude\/\.credentials|codex\/auth|gemini\/oauth_creds)\.json$/i, 'the sign-in of an AI agent'],
+  [/(^|\/)etc\/(shadow|gshadow|sudoers)$/i, 'the passwords of this computer'],
+  [/\.(kdbx|p12|pfx|jks|keystore)$/i, 'a store of keys or passwords'],
+];
+// A .env in a project often has to be read, so a person decides.
+const ENV = /(^|\/)\.env(\.(?!example$|sample$|template$|dist$|defaults?$|test$)[\w-]+)*$|(^|\/)\.envrc$/i;
+const OURS = /(^|\/)\.(seesby|strayload)(\/|$)/i;
+const SETTINGS = /(^|\/)(\.claude\/settings(\.local)?\.json|\.claude\.json|managed-settings\.json|managed-settings\.d\/.*)$/i;
+// Files that are run by themselves later, by a shell, the system or Git.
+const STARTS = /(^|\/)(\.(bashrc|bash_profile|bash_login|profile|zshrc|zprofile|zshenv|zlogin)|\.config\/fish\/config\.fish|\.ssh\/authorized_keys|\.ssh\/config|\.config\/(autostart|systemd\/user)\/.+|Library\/LaunchAgents\/.+|etc\/(cron[\w.]*|crontab|profile|rc\.local|systemd)(\/.*)?|\.git\/hooks\/[^/]+(?<!\.sample)|Microsoft\.PowerShell_profile\.ps1|Start Menu\/Programs\/Startup\/.+)$/i;
+
+/** A path as a shell would open it, where that can be told: ~ and $HOME filled in, ".." taken out. */
+function resolve(word, { cwd, home }) {
+  let p = word.replace(/^file:\/\//, '').replace(/^~(?=[\\/]|$)/, () => home).replace(/^(\$HOME|\$\{HOME\}|\$env:USERPROFILE|%USERPROFILE%)(?=[\\/]|$)/i, () => home);
+  if (/^[\w$({]/.test(p) && /^\$/.test(p)) return p; // another variable: not known here
+  p = path.isAbsolute(p) || /^[A-Za-z]:/.test(p) ? p : path.join(cwd, p);
+  return path.normalize(p);
+}
+const slashes = (p) => p.replace(/\\/g, '/');
+
+/** Where a link leads. The file may not exist yet, so then its folder is followed. */
+function real(p) {
+  for (const [at, rest] of [[p, ''], [path.dirname(p), path.basename(p)]]) {
+    try {
+      return path.join(fs.realpathSync.native(at), rest);
+    } catch { /* not there */ }
+  }
+  return p;
+}
+
+function names(word, place) {
+  if (word.length > 4096 || word.includes('\0')) return [word];
+  const p = resolve(word, place);
+  return [...new Set([word, p, real(p)].map(slashes))];
+}
+
+/** What a file is, if it matters: { kind: 'key' | 'env' | 'own' | 'settings' | 'starts' | 'company', what }. */
+export function fileKind(word, place) {
+  const all = names(word, place);
+  const is = (re) => all.some((n) => re.test(n));
+  if (place.protect?.some((t) => all.some(t))) return { kind: 'company', what: 'a file your company protects' };
+  if (is(OURS)) return { kind: 'own', what: 'what Seesby remembers about your approvals' };
+  const key = KEYS.find(([re]) => is(re));
+  if (key) return { kind: 'key', what: key[1] };
+  // A pattern such as ~/.ssh/* or ~/.ssh/id_? opens every file that fits.
+  if (/[*?[]/.test(word) && /(^|\/)\.(ssh|gnupg|aws)\/[^/]*[*?[][^/]*$/i.test(slashes(resolve(word, place))) && !/\.pub$/.test(word)) return { kind: 'key', what: 'your keys' };
+  if (is(SETTINGS)) return { kind: 'settings', what: 'the settings that say what Claude Code may do' };
+  if (is(STARTS)) return { kind: 'starts', what: 'a file that is run by itself later' };
+  if (is(ENV) || (/[*?[]/.test(word) && /(^|\/)\.env[^/]*$/i.test(word))) return { kind: 'env', what: 'a .env file, which often holds passwords' };
+  return null;
+}
+
+const shown = (word, { home }) => cleanName(tilde(word, home), 200);
+
+function openFile(word, writes, place) {
+  const k = fileKind(word, place);
+  if (!k) return null;
+  const it = `${shown(word, place)} is ${k.what}.`;
+  if (k.kind === 'company') return { decision: 'deny', reason: `Seesby: ${it}${place.message ? ` ${cleanName(place.message, 300)}` : ''} Do not try another way.` };
+  if (k.kind === 'own') return writes ? deny(`${it} Only the user may change that.`) : null;
+  if (k.kind === 'key') return deny(it);
+  if (k.kind === 'env') return writes ? null : ask(`${it} Allow it if the agent needs it.`);
+  return writes ? ask(`${it} Look at the change before you allow it.`) : null;
+}
+
+// ---------- commands ----------
+
+const SSH = /^(ssh|ssh-add|ssh-keygen|ssh-copy-id|ssh-keyscan|mosh|autossh|chmod|chown)$/; // these need the key, and do not show it
+const KEY_FOR = /^(-i|-F|-S|-e|--rsh|--(private-key|key-file|kubeconfig|identity|ssh-key)(=.*)?)$/; // what comes after is used to sign in
+const SIGNS_IN = /^(scp|sftp|rsync|sshfs|ansible(-playbook)?|kubectl|helm|k9s)$/;
+const NAMES_KEY = /^(KUBECONFIG|GIT_SSH\w*|\w*(KEY_?FILE|KEY_?PATH|CREDENTIALS(_FILE)?))=/i; // says where a key is
+const CODE = /^(python[\d.]*|node|perl|ruby|php|deno|bun|osascript)$/;
+const CHANGES = /write|dump|unlink|remove|rename|copy|move|truncate|append|(['"])[wax]\+?b?\1/i;
+const STDIN_CODE = /^((ba|z|da|k|fi)?sh|python[\d.]*|node|perl|ruby|php|iex|invoke-expression|source|\.)$/;
+const LOOKS = /^(ls|dir|stat|test|\[|\[\[|mkdir|chmod|chown|touch|file|du|cd|pushd|realpath|readlink|dirname|basename|which|find|fd|tree|echo|printf)$/; // names only, not what is inside
+const SAYS = /^(echo|printf|true|:)$/;
+const TEXT_AFTER = { git: /^(commit|log|grep|tag|stash|notes)$/, gh: /^(pr|issue|release|api|search)$/ };
+const READS = /^(cat|bat|less|more|head|tail|grep|egrep|fgrep|rg|ag|sed|awk|gawk|cut|sort|uniq|nl|tac|strings|xxd|od|hexdump|base64|openssl|tee|cp|mv|scp|rsync|curl|wget|nc|ncat|tar|zip|gzip|python[\d.]*|node|perl|ruby|php|jq|yq|dd|type|get-content|gc|code|vim?|nano)$/;
+const WRITES = /^(tee|cp|mv|install|ln|sed|perl|truncate|dd|rm|rsync|set-content|add-content|out-file|copy-item|move-item|remove-item)$/;
+const TOP = /^(\/|\/[^/]+|\/(home|Users)\/[^/]+|[A-Za-z]:\/?|[A-Za-z]:\/(Users|Windows|Program Files( \(x86\))?)(\/[^/]+)?)$/i;
+
+/** Whether deleting this takes a whole home folder, disk or system folder with it. */
+function isWhole(word, place) {
+  if (/^\$\{?[A-Za-z_]\w*\}?\/?\*?$/.test(word) && !/^\$\{?HOME\b/.test(word)) return false;
+  const bare = /^\.?\*+$/.test(word) ? '.' : word.replace(/[\\/]+\.?\*+$/, '') || '/';
+  const p = slashes(resolve(bare, place)).replace(/(.)\/+$/, '$1');
+  if (/^\/(tmp|private)$|^\/(var\/)?tmp\b/.test(p)) return false;
+  return p === slashes(place.home).replace(/\/+$/, '') || TOP.test(p) || slashes(place.home).startsWith(`${p}/`);
+}
+
+function judgeProgram({ name, args }, cmd, place) {
+  const plain = args.filter((a) => !a.startsWith('-'));
+  if (['rm', 'rmdir', 'del', 'rd', 'ri', 'remove-item'].includes(name) && args.some((a) => /^-(-recursive|[a-zA-Z]*[rR][a-zA-Z]*)$/.test(a) || /^\/s$/i.test(a)) && plain.some((a) => isWhole(a, place))) return deny('this deletes your home folder, a whole disk or a system folder.');
+  if (name === 'find' && args.some((a, i) => a === '-delete' || (/^-(exec|execdir|ok)$/.test(a) && /(^|\/)(rm|shred)$/.test(args[i + 1] ?? ''))) && !args.some((a) => /^-(name|iname|path|regex|mtime|size|empty|newer)/.test(a)) && plain.length && isWhole(plain[0], place)) return deny('this deletes your home folder, a whole disk or a system folder.');
+  if (/^(mkfs(\..+)?|wipefs|format-volume|clear-disk)$/.test(name) || (name === 'dd' && args.some((a) => /^of=\/dev\/(sd|hd|vd|nvme|mmcblk|r?disk)/.test(a))) || (name === 'shred' && args.some((a) => /^\/dev\//.test(a)))) return deny('this wipes a disk.');
+
+  // Approving is the one thing an agent must never do for itself.
+  const words = [name, ...args];
+  const at = words.findIndex((w) => /^(seesby|strayload)(@[\w.^~-]+)?$/.test(w) || /(^|\/)(seesby|strayload)\/bin\/seesby\.js$/.test(slashes(w)));
+  if (at === 0 || (at > 0 && /^(npx|bunx|pnpx|npm|pnpm|yarn|bun|node)$/.test(name))) {
+    const rest = words.slice(at + 1);
+    const verb = rest.find((w) => !w.startsWith('-'));
+    if (['approve', 'accept'].includes(verb)) return deny('only the user may approve something or accept a warning.');
+    if (rest.includes('--write')) return ask('this lets Seesby change settings.');
+  }
+  if (name === 'crontab' && !args.includes('-l')) return ask('this changes what runs by itself on this computer.');
+  if (name === 'security' && /^(find-(generic|internet)-password|dump-keychain|export)$/.test(args[0])) return deny('this shows saved passwords.');
+  if (name === 'gpg' && args.some((a) => /^--export-secret/.test(a))) return deny('this shows a private key.');
+  if (/^(claude|codex|gemini)$/.test(name) && args.some((a) => /^--(dangerously-|allow-dangerously-|yolo)/.test(a))) return ask('this starts an agent that never asks before it acts.');
+  return null;
+}
+
+function judgeFiles({ name, args }, cmd, place) {
+  const text = TEXT_AFTER[name]?.test(args.find((a) => !a.startsWith('-')) ?? '') && !args.some((a) => /^(-F|--(file|body-file|notes-file)(=.*)?)$/.test(a));
+  const out = [...cmd.from.map((f) => openFile(f, false, place)), ...cmd.to.map((f) => openFile(f, true, place))];
+  if (SAYS.test(name) || text) return out;
+  // The first word of grep, sed and awk is what they look for, not a file.
+  const skip = /^(e|f)?grep$|^(rg|ag|sed|g?awk|jq|yq)$/.test(name) && !args.some((a) => /^(-e|-f|--regexp|--file)$/.test(a)) ? args.findIndex((a) => !a.startsWith('-')) : -1;
+  args.forEach((a, i) => {
+    if (i === skip || !a || (name === 'export' && NAMES_KEY.test(a))) return;
+    // Also "of=path", "--file=path", "@path" as curl takes it, "host:path" and "from:to" for docker.
+    const parts = new Set([a, ...a.split(/[=,:@]/)].filter((p) => p && !/^-{1,2}[\w-]*$/.test(p)));
+    // Code given on the command line: python -c "open('/home/me/.ssh/id_rsa')".
+    if (/\s|[('"]/.test(a)) for (const m of a.match(/[^\s'"`()<>,;=]+/g) ?? []) if (/[\\/.]/.test(m)) parts.add(m);
+    for (const p of parts) {
+      const k = fileKind(p, place);
+      if (!k) continue;
+      if (k.kind === 'key' && (SSH.test(name) || (LOOKS.test(name) && !(name === 'find' && args.some((x) => /^-(exec|execdir|ok)$/.test(x))) && !cmd.feeds))) continue;
+      if (k.kind === 'key' && SIGNS_IN.test(name) && (KEY_FOR.test(a) || KEY_FOR.test(args[i - 1] ?? ''))) continue;
+      if (k.kind === 'env' && !READS.test(name)) continue;
+      const bare = !/[\\/~$]/.test(p) && !/^(cat|less|head|tail|cp|mv|base64|xxd|curl|scp|nc)$/.test(name); // a word such as id_rsa in a sentence
+      if (k.kind === 'key' && bare && !/(^|\/)\.ssh$/.test(slashes(place.cwd))) continue;
+      if (CODE.test(name) && p !== a) {
+        out.push(openFile(p, CHANGES.test(a), place));
+        continue;
+      }
+      out.push(openFile(p, WRITES.test(name) && !(name === 'sed' && !args.some((x) => /^(-[a-zA-Z]*i|--in-place)/.test(x))) && !(/^(cp|rsync|install|ln|copy-item)$/.test(name) && args.at(-1) !== a), place));
+    }
+  });
+  return out;
+}
+
+/** Judge a shell command. place: { cwd, home, protect: tests of file names, message }. */
+export function judgeCommand(text, place, depth = 0) {
+  const out = [];
+  if (text.length > MAX_COMMAND) return ask('this command is too long to check.');
+  const run = commands(text);
+  const fetches = (c) => programs(c).some((p) => /^(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)$/.test(p.name));
+  // An interpreter runs what comes in only when it is given no code of its own.
+  const runsInput = (c) => programs(c).some((p) => STDIN_CODE.test(p.name) && (p.args.includes('-s') || !p.args.some((a) => !/^-($|-?[a-z]+$)/i.test(a) || /^-[a-z]*[cem]$/i.test(a))));
+  const unread = ask('this downloads a script and runs it at once, so nobody has read it.');
+  // In $(...) and <(...) the words must be a command, not text that is only written somewhere.
+  if (depth === 0 && (PIPE_TO_SHELL.test(text) || /(^|[;&|\s])(\.|source|eval|(ba|z|da|k)?sh)\s[^;&|]{0,200}[<$]\(\s*(curl|wget)\b/.test(text)) && run.some(fetches) && run.some((c) => programs(c).some((p) => STDIN_CODE.test(p.name) || p.name === 'eval'))) out.push(unread);
+  let net = false; // the pipe carries something from the internet
+  const saved = new Set(); // files it was saved to
+  run.forEach((c, n) => {
+    c.feeds = !!run[n + 1]?.pipe && programs(run[n + 1]).some((p) => READS.test(p.name)) && programs(run[n + 1]).length > 1; // ls ... | xargs cat
+    net = fetches(c) || (net && c.pipe);
+    if (net && c.pipe && runsInput(c)) out.push(unread);
+    if (net) {
+      for (const f of c.to) saved.add(f);
+      c.words.forEach((w, k) => /^(-[a-zA-Z]*[oO]|--output|--output-document)$/.test(c.words[k - 1] ?? '') && saved.add(w));
+      if (/^tee$/.test(programs(c)[0]?.name)) c.words.slice(1).forEach((w) => saved.add(w));
+    } else if (saved.size && programs(c).some((p) => STDIN_CODE.test(p.name) && p.args.some((a) => saved.has(a) || saved.has(a.replace(/^\.\//, ''))))) out.push(unread);
+    else if (saved.size && c.words.some((w) => /^\.?\//.test(w) && (saved.has(w) || saved.has(w.replace(/^\.\//, ''))) && programs(c).some((p) => p.name === w.split('/').pop()))) out.push(unread);
+  });
+  let here = place;
+  let key = null; // a key file read earlier in the pipe
+  for (const cmd of run) {
+    const found = programs(cmd);
+    if (!cmd.pipe) key = null;
+    if (/^base(64|32)$/.test(found[0]?.name) && found[0].args.some((a) => /^(-d|-D|--decode)$/.test(a))) key = 'decoded';
+    else if (key === 'decoded' && cmd.pipe && /^((ba|z|da|k|fi)?sh|python[\d.]*|node|perl|ruby)$/.test(found[0]?.name)) out.push(deny('this runs a command that was hidden with base64.'));
+    for (const w of cmd.words.filter((x) => /^[A-Za-z_]\w*=/.test(x))) {
+      const v = w.slice(w.indexOf('=') + 1);
+      if (!/^ssh\s/.test(v) && !NAMES_KEY.test(w) && fileKind(v, here)?.kind === 'key' && /[\\/]/.test(v)) out.push(openFile(v, false, here));
+    }
+    const [first] = found;
+    out.push(...found.map((p) => judgeProgram(p, cmd, here)));
+    out.push(...judgeFiles(first ?? { name: '', args: [] }, cmd, here));
+    if (cmd.to.some((f) => /^\/dev\/(sd|hd|vd|nvme|mmcblk|r?disk)/.test(f))) out.push(deny('this wipes a disk.'));
+    for (const body of cmd.code ?? []) if (!/sh$/.test(first?.name ?? '')) out.push(...judgeFiles({ name: 'python', args: [body] }, { from: [], to: [] }, here));
+    if (depth < 5) for (const code of innerCode(cmd)) out.push(judgeCommand(code, here, depth + 1));
+    if (/^(cd|pushd|set-location)$/.test(first?.name) && first.args[0] && !first.args[0].startsWith('-')) here = { ...here, cwd: resolve(first.args[0], here) };
+  }
+  return worst(out);
+}
+
+/** The tools of Claude Code that this looks at. Null means nothing against it. */
+export function judgeAction(tool, input, place) {
+  const need = (v) => {
+    if (typeof v !== 'string') throw new GuardError(`${tool} came without what it does.`);
+    return v;
+  };
+  if (['Bash', 'PowerShell', 'Monitor'].includes(tool)) return tool === 'Monitor' && input?.command === undefined ? null : judgeCommand(tool === 'PowerShell' ? need(input?.command).replace(/\\/g, '/').replace(/`(?=\S)/g, '') : need(input?.command), place);
+  if (tool === 'Read') return openFile(need(input?.file_path), false, place);
+  if (['Edit', 'Write', 'MultiEdit'].includes(tool)) return openFile(need(input?.file_path), true, place);
+  if (tool === 'NotebookEdit') return openFile(need(input?.notebook_path), true, place);
+  if (tool === 'Grep') return worst([input?.path, input?.glob].filter((p) => typeof p === 'string').map((p) => openFile(p, false, place)));
+  return null;
+}
