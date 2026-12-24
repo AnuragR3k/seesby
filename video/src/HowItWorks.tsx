@@ -114,7 +114,7 @@ const How = () => {
   ];
   return (
     <Scene dur={D.how}>
-      <Headline>It reads files. It never runs the tools.</Headline>
+      <Headline>A scan reads files. It never runs the tools.</Headline>
       <div style={{ marginTop: 84, display: "flex", flexDirection: "column" }}>
         {steps.map(([a, b], i) => (
           <In key={a} at={26 + i * 24}>
@@ -126,7 +126,7 @@ const How = () => {
         ))}
       </div>
       <In at={108} style={{ marginTop: "auto" }}>
-        <div style={{ fontSize: 50, fontWeight: 600 }}>Nothing leaves your computer.</div>
+        <div style={{ fontSize: 50, fontWeight: 600 }}>A normal scan sends nothing.</div>
       </In>
     </Scene>
   );

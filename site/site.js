@@ -110,12 +110,19 @@ class Page {
     if (this.story)
       this.intro = requestAnimationFrame(() => { this.t = 0; this.wake(); this.done = setTimeout(() => { this.t = 9; this.draw(); }, 5000); });
   }
+  // Forgets what scrolling set, so a turned phone or resized window starts clean.
+  reset() {
+    this.frameEl.classList.remove('dk');
+    const set = ['hero', 'heroB', 'facts', 'grey', 'cap', 'lx', 'ly', 'pl', 'tagline', 'cta', 'rail', 'sheet', 'pause'].map((n) => this[n + 'El']);
+    [this.frameEl.firstElementChild, ...set, ...this.steps, ...this.rows, ...this.rows.map((e) => e.children[1]), ...this.sayEl.children, ...this.gatherEl.children, ...this.recapEl.children].forEach((e) => { e.style.cssText = ''; e._v = e._o = null; });
+  }
   // Short windows and reduced motion get the same page without pinned scenes.
   layout() {
     const W = window.innerWidth, H = window.innerHeight;
     if (this.size && this.size[0] === W && Math.abs(this.size[1] - H) < (W < 1000 ? 160 : 1))
       return;
     this.size = [W, H];
+    this.reset();
     this.story = !this.still && H >= 600;
     if (!this.story) {
       this.t = 9;
@@ -132,7 +139,7 @@ class Page {
     const at = (e) => { const q = e.getBoundingClientRect(); return [q.top + window.scrollY, q.height]; };
     this.at = { track: at(this.track), flow: at(this.flowEl), inc: at(this.rows[0].parentElement), say: at(this.sayEl), card: at(this.cardEl), gather: at(this.gatherEl), wall: at(this.wallTrackEl) };
     const box = this.gatherEl.getBoundingClientRect();
-    this.spots = [...this.gatherEl.children].map((e) => { e.style.transform = ''; const q = e.getBoundingClientRect(); return [q.left - box.left, Math.round((q.top - box.top) / Math.max(1, q.height))]; });
+    this.spots = [...this.gatherEl.children].map((e) => { const q = e.getBoundingClientRect(); return [q.left - box.left, Math.round((q.top - box.top) / Math.max(1, q.height))]; });
     this.gap = parseFloat(getComputedStyle(this.railEl).left) || 25;
     this.all('thumb').forEach((cv, i) => { const w = cv.clientWidth; if (!w)
       return; cv.style.height = w * .74 + 'px'; const [c, a, b] = this.fit(cv), k = Math.min(a, b) * .52, u = ['box', 'skill', 'server'][i]; c.fillStyle = '#fff'; c.fillRect(0, 0, a, b); [[a / 2 - k / 2, 0, 1, b], [a / 2 + k / 2, 0, 1, b], [0, b / 2 - k / 2, a, 1], [0, b / 2 + k / 2, a, 1]].forEach((q) => { c.fillStyle = '#c9cac8'; c.fillRect(...q.map(Math.round)); }); sign(c, u, a / 2, b / 2, k, i === 2 ? '#1b3dff' : '#161616', '#fff'); });
@@ -153,11 +160,6 @@ class Page {
       return;
     const W = this.stage.clientWidth, H = this.stage.clientHeight, small = W < 1000, put = (el, x, y) => { el.style.transform = 'translate3d(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px,0)'; };
     if (!this.story) {
-      this.frameEl.classList.remove('dk');
-      this.frameEl.firstElementChild.style.transform = '';
-      ['hero', 'heroB', 'facts', 'grey', 'cap', 'lx', 'ly', 'pl', 'tagline', 'cta', 'rail', 'sheet'].forEach((n) => { this[n + 'El'].style.cssText = ''; });
-      [...this.steps, ...this.rows, ...this.sayEl.children, ...this.gatherEl.children, ...this.recapEl.children].forEach((e) => { e.style.cssText = ''; });
-      this.rows.forEach((e) => { e.children[1].style.opacity = ''; });
       const o = this.stage.getBoundingClientRect(), q = this.placeEl.getBoundingClientRect();
       this.show([q.left - o.left, q.top - o.top, q.width, q.height], 0, 0, 0, 1);
       this.all('pic').forEach((cv, i) => { const [c, w, h] = this.fit(cv); this.panel(c, w, h, 1, i > 0 ? 1 : 0, i > 1 ? 1 : 0, 1); });
