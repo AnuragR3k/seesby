@@ -1,17 +1,19 @@
 // seesby guard: Claude Code runs it before a tool and it answers whether the tool may
-// run. It reads files only: nothing is started or sent.
+// run. Nothing is started or sent.
 import os from 'node:os';
 import path from 'node:path';
 import { checkPolicy } from './policy.js';
 import { scan } from './scan.js';
 import { cleanName, shortName } from './util.js';
 import { GuardError, judgeAction } from './guard-actions.js';
+import { noteAsked, origin, saidYes } from './guard-yes.js';
 
 export { GuardError };
 const ACTIONS = ['Bash', 'PowerShell', 'Monitor', 'Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Grep'];
 
-/** What to put in ~/.claude/settings.json. onFailure: a hook that breaks or hangs blocks the tool too. */
-export const setup = (command = 'seesby guard') => ({ hooks: { PreToolUse: [{ matcher: `^(mcp__|(${ACTIONS.join('|')})$)`, hooks: [{ type: 'command', command, timeout: 30, onFailure: 'block' }] }] } });
+/** What to put in ~/.claude/settings.json. onFailure: a hook that breaks or hangs blocks the tool too.
+ * PostToolUse tells that the user said yes to a server, so that they are asked once. */
+export const setup = (command = 'seesby guard') => ({ hooks: { PreToolUse: [{ matcher: `^(mcp__|(${ACTIONS.join('|')})$)`, hooks: [{ type: 'command', command, timeout: 30, onFailure: 'block' }] }], PostToolUse: [{ matcher: '^mcp__', hooks: [{ type: 'command', command, timeout: 30 }] }] } });
 
 const norm = (s) => s.replace(/[^a-zA-Z0-9_-]/g, '_');
 /** What the tools of a server start with. A plugin's server is called "plugin@market/server" here. */
@@ -35,6 +37,19 @@ export function judge(input, { policy, projectDir, ...opts } = {}) {
     return judgeAction(tool, input.tool_input, { cwd: input.cwd, home: opts.home ?? os.homedir(), protect: policy?.protect, message: policy?.message });
   }
   if (!tool.startsWith('mcp__')) return null;
+  const from = origin(input);
+  // The app that started Claude Code brings these itself. No settings file can add one.
+  if (from.app) return null;
+  const home = opts.home ?? os.homedir();
+  const askOnce = () => {
+    if (saidYes(home, input)) return null;
+    noteAsked(home, input);
+    const what = cleanName(from.name || tool, 200);
+    return { decision: 'ask', reason: from.source === 'claudeai'
+      ? `Seesby cannot look inside ${what}, a connector of your Claude account. If you allow it, Seesby will not ask about it again.`
+      : `Seesby found no settings for the server ${what}, so it cannot check it. If you allow it, Seesby will not ask again in this session.` };
+  };
+  if (from.source === 'claudeai') return askOnce();
   // An agent may be working in a subfolder, and the settings are at the top.
   const here = [projectDir, input.cwd].filter((d) => typeof d === 'string' && path.isAbsolute(d)).map((d) => path.resolve(d));
   if (!here.length) throw new GuardError('Claude Code did not say which folder it works in.');
@@ -45,7 +60,7 @@ export function judge(input, { policy, projectDir, ...opts } = {}) {
   if (broken) throw new GuardError(`It cannot read ${cleanName(broken.source ?? 'a settings file', 400)}, which may name other servers.`);
 
   const servers = r.items.filter((i) => i.client === 'claude-code' && i.kind === 'mcp-server' && (!i.project || here.some((d) => within(path.resolve(i.project), d))) && tool.startsWith(toolPrefix(i)));
-  if (!servers.length) return { decision: 'ask', reason: `Seesby found no settings for the server behind ${cleanName(tool, 200)}, so it cannot check it. This is normal for connectors of your Claude account.` };
+  if (!servers.length) return askOnce();
 
   // Two servers may share a name, and which one runs is not certain here. All must be fine.
   for (const it of servers) {

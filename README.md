@@ -129,6 +129,12 @@ What is there at that first scan counts as approved. Then add this to
         "matcher": "^(mcp__|(Bash|PowerShell|Monitor|Read|Edit|Write|MultiEdit|NotebookEdit|Grep)$)",
         "hooks": [{ "type": "command", "command": "seesby guard", "timeout": 30, "onFailure": "block" }]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^mcp__",
+        "hooks": [{ "type": "command", "command": "seesby guard", "timeout": 30 }]
+      }
     ]
   }
 }
@@ -150,8 +156,13 @@ To also enforce [your company's rules](#your-companys-own-rules), use the comman
 even if someone approved it, and so is opening a file named in `"protectFiles"`.
 
 When Seesby finds nothing wrong, Claude Code's own permission rules decide as before: the
-guard never allows more. If it cannot do its check, the tool is blocked. For a server it
-finds no settings for, such as a connector of your Claude account, it has Claude Code ask you.
+guard never allows more. If it cannot do its check, the tool is blocked.
+
+It cannot look inside a connector of your Claude account, such as Gmail. Claude Code asks you
+about each one once, and the second hook above remembers your yes. `seesby guard connectors`
+lists them, and `seesby guard forget <name>` makes it ask again. For any other server without
+settings, a yes counts for that session. Tools that the app itself brings are left alone.
+This needs Claude Code 2.1.274 or later. An older one asks once in each session.
 
 It is a net for accidents and simple attacks, not a wall. It reads a command, not what a
 program does once it runs, so a script that an agent writes and then starts can still open

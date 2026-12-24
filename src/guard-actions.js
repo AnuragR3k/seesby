@@ -108,7 +108,7 @@ const LOOKS = /^(ls|dir|stat|test|\[|\[\[|mkdir|chmod|chown|touch|file|du|cd|pus
 const SAYS = /^(echo|printf|true|:)$/;
 const TEXT_AFTER = { git: /^(commit|log|grep|tag|stash|notes)$/, gh: /^(pr|issue|release|api|search)$/ };
 const READS = /^(cat|bat|less|more|head|tail|grep|egrep|fgrep|rg|ag|sed|awk|gawk|cut|sort|uniq|nl|tac|strings|xxd|od|hexdump|base64|openssl|tee|cp|mv|scp|rsync|curl|wget|nc|ncat|tar|zip|gzip|python[\d.]*|node|perl|ruby|php|jq|yq|dd|type|get-content|gc|code|vim?|nano)$/;
-const WRITES = /^(tee|cp|mv|install|ln|sed|perl|truncate|dd|rm|rsync|set-content|add-content|out-file|copy-item|move-item|remove-item)$/;
+const WRITES = /^(tee|touch|cp|mv|install|ln|sed|perl|truncate|dd|rm|rsync|set-content|add-content|out-file|copy-item|move-item|remove-item)$/;
 const TOP = /^(\/|\/[^/]+|\/(home|Users)\/[^/]+|[A-Za-z]:\/?|[A-Za-z]:\/(Users|Windows|Program Files( \(x86\))?)(\/[^/]+)?)$/i;
 
 /** Whether deleting this takes a whole home folder, disk or system folder with it. */
@@ -128,11 +128,13 @@ function judgeProgram({ name, args }, cmd, place) {
 
   // Approving is the one thing an agent must never do for itself.
   const words = [name, ...args];
-  const at = words.findIndex((w) => /^(seesby|strayload)(@[\w.^~-]+)?$/.test(w) || /(^|\/)(seesby|strayload)\/bin\/seesby\.js$/.test(slashes(w)));
+  const at = words.findIndex((w) => /^(seesby|strayload)(@[\w.^~-]+)?$/.test(w) || /(^|\/)seesby\.js$/.test(slashes(w)));
   if (at === 0 || (at > 0 && /^(npx|bunx|pnpx|npm|pnpm|yarn|bun|node)$/.test(name))) {
     const rest = words.slice(at + 1);
     const verb = rest.find((w) => !w.startsWith('-'));
     if (['approve', 'accept'].includes(verb)) return deny('only the user may approve something or accept a warning.');
+    // Only Claude Code itself may tell the guard that the user said yes.
+    if (verb === 'guard' && !['log', 'try', 'connectors', 'forget'].includes(rest[rest.indexOf('guard') + 1])) return deny('only Claude Code itself may run this.');
     if (rest.includes('--write')) return ask('this lets Seesby change settings.');
   }
   if (name === 'crontab' && !args.includes('-l')) return ask('this changes what runs by itself on this computer.');
@@ -151,7 +153,7 @@ function judgeFiles({ name, args }, cmd, place) {
   args.forEach((a, i) => {
     if (i === skip || !a || (name === 'export' && NAMES_KEY.test(a))) return;
     // Also "of=path", "--file=path", "@path" as curl takes it, "host:path" and "from:to" for docker.
-    const parts = new Set([a, ...a.split(/[=,:@]/)].filter((p) => p && !/^-{1,2}[\w-]*$/.test(p)));
+    const parts = new Set(a.includes('\n') ? [] : [a, ...a.split(/[=,:@]/)].filter((p) => p && !/^-{1,2}[\w-]*$/.test(p)));
     // Code given on the command line: python -c "open('/home/me/.ssh/id_rsa')".
     if (/\s|[('"]/.test(a)) for (const m of a.match(/[^\s'"`()<>,;=]+/g) ?? []) if (/[\\/.]/.test(m)) parts.add(m);
     for (const p of parts) {

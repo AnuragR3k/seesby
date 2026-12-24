@@ -7,6 +7,8 @@
   agent that approves things for itself. It has you decide about `.env` files, scripts run
   straight from the internet, and changes to settings or files that start by themselves. To
   use this, put the new `matcher` from the README in your settings.
+- `seesby guard` asks once about each connector of your Claude account, not at every call, and
+  leaves the app's own tools alone. This needs the second hook from the README.
 - `seesby guard log` shows what it stopped, and `seesby guard try "<command>"` what it would
   say. A company can name files of its own in `"protectFiles"`.
 - New `seesby vet <package, command, GitHub address or folder>` checks something before you

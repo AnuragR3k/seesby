@@ -20,6 +20,7 @@ import { VetError } from '../src/registry.js';
 import { UnpackError } from '../src/unpack.js';
 import { vetBlocks, vetJson, vetText } from '../src/vet-report.js';
 import { GuardError, answer, judge, setup } from '../src/guard.js';
+import { forget, noteRan, yesText } from '../src/guard-yes.js';
 import { noteStop, readStops, stopsText } from '../src/guard-log.js';
 import { VERSION, cleanName, shortName, tilde } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
@@ -38,7 +39,7 @@ Usage:
   seesby check [--base <commit>]
   seesby report [scan.json...] [--for <name>] [--by <name>]
   seesby catalog [share <name> | use <name>] [--write]
-  seesby guard [log | try <command>] [--policy <file>]
+  seesby guard [log | try <command> | connectors | forget <name>] [--policy <file>]
   seesby send <address> [--name <name>]
   seesby rules
 
@@ -71,6 +72,8 @@ what they would do, unless you add --write.
 seesby guard makes Claude Code ask Seesby before it runs a tool. It stops MCP servers
 you have not approved, commands that delete your home folder or run hidden code, and
 reading of your keys and passwords. Run it in a terminal to see how to turn it on.
+It asks once about each connector of your Claude account. "guard connectors" lists
+the ones you said yes to, and "guard forget" makes it ask about one again.
 "guard log" shows what it stopped. "guard try" says what it would answer to a command,
 without running it, such as: guard try "cat ~/.ssh/id_rsa"
 
@@ -252,8 +255,18 @@ function runGuard(o) {
     say(d ? `${d.decision === 'deny' ? 'It would stop this' : 'It would have Claude Code ask you'}: ${d.reason.replace(/^Seesby: /, '')}` : 'It has nothing against this. Claude Code\'s own rules decide.');
     return 0;
   }
+  if (what === 'connectors' && !rest.length) {
+    say(yesText(home));
+    return 0;
+  }
+  if (what === 'forget' && rest.length) {
+    const name = rest.join(' ');
+    const n = forget(home, name);
+    say(n ? `Forgotten. The guard asks about ${cleanName(name, 200)} the next time.` : `The guard does not remember ${cleanName(name, 200)}. See: ${COMMAND} guard connectors`);
+    return n ? 0 : 2;
+  }
   if (what) {
-    process.stderr.write(`Use: ${COMMAND} guard, guard log, or guard try "<command>"\n`);
+    process.stderr.write(`Use: ${COMMAND} guard, guard log, guard try "<command>", guard connectors, or guard forget <name>\n`);
     return 2;
   }
   if (process.stdin.isTTY) {
@@ -262,6 +275,12 @@ function runGuard(o) {
   }
   try {
     const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+    if (input?.hook_event_name === 'PostToolUse') {
+      try {
+        noteRan(home, input);
+      } catch { /* the tool has already run, and the user is asked again next time */ }
+      return 0;
+    }
     const d = judge(input, { policy: policyFrom(o.policy), projectDir: process.env.CLAUDE_PROJECT_DIR });
     if (d) noteStop(home, input, d);
     const out = answer(d);
