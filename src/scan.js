@@ -9,6 +9,9 @@ import { collectCursor } from './collectors/cursor.js';
 import { collectVscode, editorProjects, vscodeProjects } from './collectors/vscode.js';
 import { collectGemini, geminiProjects } from './collectors/gemini.js';
 import { collectCopilot, copilotProjects, collectShared } from './collectors/copilot.js';
+import { collectOpencode } from './collectors/opencode.js';
+import { collectKiro } from './collectors/kiro.js';
+import { collectAntigravity, antigravityProjects } from './collectors/antigravity.js';
 import { collectPublished } from './collectors/published.js';
 import { withServerScripts } from './inventory.js';
 import { findFolders } from './instructions.js';
@@ -57,6 +60,10 @@ function collect(opts) {
   const cursorConfig = opts.home ? undefined : env.CURSOR_CONFIG_DIR || (env.XDG_CONFIG_HOME && path.join(env.XDG_CONFIG_HOME, 'cursor'));
   const copilotHome = env.COPILOT_HOME && !opts.home ? env.COPILOT_HOME : undefined;
 
+  const opencodeConfig = opts.home ? undefined : env.OPENCODE_CONFIG_DIR || (env.XDG_CONFIG_HOME && path.join(env.XDG_CONFIG_HOME, 'opencode'));
+  const opencodeFile = opts.home ? undefined : env.OPENCODE_CONFIG;
+  const kiroHome = opts.home ? undefined : env.KIRO_HOME;
+
   // Projects: the current folder, any given, and (by default) every folder the
   // agents themselves remember.
   const projectSet = new Set([path.resolve(cwd), ...(opts.projects ?? []).map((p) => path.resolve(p))]);
@@ -66,10 +73,10 @@ function collect(opts) {
     for (const p of geminiProjects(geminiHome ?? home)) projectSet.add(path.resolve(p));
     for (const p of copilotProjects(home, copilotHome)) projectSet.add(path.resolve(p));
   }
-  // Older versions did not look in folders only an editor knows. See drift.js.
+  // Older versions did not look in folders only an editor, or an agent added later, knows. See drift.js.
   const via = new Map();
   if (opts.allProjects !== false) {
-    const editors = { cursor: editorProjects('Cursor', { home, platform, env }), vscode: vscodeProjects({ home, platform, env }), 'desktop-apps': EDITORS.flatMap((app) => editorProjects(app, { home, platform, env })) };
+    const editors = { cursor: editorProjects('Cursor', { home, platform, env }), vscode: vscodeProjects({ home, platform, env }), 'desktop-apps': EDITORS.flatMap((app) => editorProjects(app, { home, platform, env })), antigravity: antigravityProjects(home) };
     for (const [track, found] of Object.entries(editors)) {
       for (const p of found.map((f) => path.resolve(f))) {
         if (!projectSet.has(p)) via.set(p, track);
@@ -81,8 +88,13 @@ function collect(opts) {
   const projects = [...projectSet].sort();
 
   const { folders, cut } = findFolders(projects);
-  const ctx = { home, folders, projects, platform, env, codexHome, geminiHome, copilotHome, cursorConfig, allProjects: opts.allProjects };
+  const ctx = { home, folders, projects, platform, env, codexHome, geminiHome, copilotHome, cursorConfig, opencodeConfig, opencodeFile, kiroHome, allProjects: opts.allProjects };
   const parts = [collectClaudeCode(ctx), collectCodex(ctx), collectGemini(ctx), collectCopilot(ctx), collectCursor(ctx), collectVscode(ctx), collectClaudeDesktop(ctx), collectDevin(ctx), collectShared(ctx)];
+
+  for (const more of [collectOpencode(ctx), collectKiro(ctx), collectAntigravity(ctx)]) {
+    const broken = new Set(parts.flatMap((p) => p.unreadable).map((u) => u.source));
+    parts.push({ ...more, items: unlisted(more.items, parts), unreadable: more.unreadable.filter((u) => !broken.has(u.source)) });
+  }
 
   if (opts.published) parts.push(collectPublished({ home, root: path.resolve(cwd) }, parts.flatMap((p) => p.items)));
 
@@ -139,6 +151,14 @@ function report({ home, projects, cut, parts, items }, opts, liveResults) {
     ...(live ? { live: { network: !!opts.liveNet, servers: live.summary } } : {}),
     drift: { baseline: drift.baseline, saved: opts.saveState !== false, previousScan: drift.previousScan ?? null, added: drift.added.length, changed: drift.changed.length, removed: drift.removed.length },
   };
+}
+
+/** Agents read each other's files. One that an agent before this one lists is not listed again. */
+function unlisted(items, parts) {
+  // One file may hold many servers. Devin lists those of OpenCode as "opencode/<name>".
+  const key = (i, prefix = '') => JSON.stringify([i.kind, i.source, i.kind === 'mcp-server' ? prefix + i.name : null]);
+  const before = new Set(parts.flatMap((p) => p.items).map((i) => key(i)));
+  return items.filter((i) => !before.has(key(i, `${i.client}/`)));
 }
 
 function dedupe(items) {

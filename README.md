@@ -194,6 +194,9 @@ off by default because it has to start or contact your servers.
 | VS Code | yes | yes | plugins, extensions | yes | `.github/instructions/`, your own folders | yes |
 | Claude Desktop | yes | yes | plugins, extensions | from plugins | no | from its config file |
 | Devin Desktop and CLI (formerly Windsurf) | yes | yes | yes | yes | `.devin/`, `.windsurf/`, `AGENT.md` | from its files |
+| OpenCode | yes | yes | plugins, tools | as plugins | its own `AGENTS.md`, files its settings name | yes |
+| Kiro IDE and CLI | yes | yes | powers | yes | `.kiro/steering/` | from its files |
+| Google Antigravity | yes | yes | yes | yes | `.agents/rules/`, `~/.gemini/config/` | command line version |
 
 Copilot also reads `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and
 `.claude/`. Those are listed once, under the agent they are named after. Skills in
@@ -223,6 +226,15 @@ Devin shares with other agents are listed under those agents. If you use Devin, 
 servers it takes from OpenCode and Zed and the skills it takes from Kiro are listed
 too, and so are plugins a repository makes Devin load. Checked against what Devin CLI
 3000.18.2 lists on Linux; Devin Desktop itself was not tried.
+
+OpenCode, Kiro and Antigravity follow their public docs, and for OpenCode its source
+code; they were not compared with what the programs load. OpenCode is read in the
+formats of versions 1 and 2, Kiro with its permission files, workflows and agent files,
+and Antigravity with its sidecars and the lists that name further folders. What they
+share with other agents is listed once, under the agent that had it first:
+`AGENTS.md` under Codex, `GEMINI.md` under Gemini CLI, `.agents/skills` under Shared,
+`.agents/agents` under Devin. If you use Devin, the same goes for the OpenCode servers
+and Kiro skills it takes over.
 
 Instruction files are also found in subfolders and in the folders above a
 project, wherever the agent would read them. Files pulled in with `@path` links
@@ -268,6 +280,16 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
   servers are not listed. It does not see Gemini `policyPaths` or addresses set in
   a plain `.env`, or Copilot settings managed by an organization and MCP servers
   declared inside an agent file.
+- OpenCode runs commands without asking unless its rules say otherwise. A scan warns about
+  rules that allow everything, not about having no rules. It does not see settings from
+  a website, an OpenCode account, macOS profiles or the Windows registry, the code of
+  plugins from npm, or skills nested more than four folders deep.
+- For Kiro it does not see Autopilot mode, folders only the editor knows, organization
+  rules, commands trusted in the editor before version 1.0, or which servers in
+  `mcp.json` came from an older power.
+- For Antigravity it does not see presets and rules set in the app or editor, which
+  plugins are switched off, remote agents, or servers declared inside an agent file. An
+  item hidden by a list's top-level `exclude` is still listed.
 - It does not watch running agents or secret-file reads.
 - It does not see connectors managed in a cloud account.
 - Past 2,000 files or 20 MB in one skill, only file names and sizes are compared.

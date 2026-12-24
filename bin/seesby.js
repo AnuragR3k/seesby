@@ -24,9 +24,9 @@ Usage:
   seesby report [scan.json...] [--for <name>] [--by <name>]
   seesby rules
 
-Scans Claude Code, Claude Desktop, Codex, Cursor, Devin (Windsurf), Gemini CLI,
-GitHub Copilot and VS Code configs on this machine. By default it only reads
-files: no servers started, nothing sent.
+Scans Antigravity, Claude Code, Claude Desktop, Codex, Cursor, Devin (Windsurf),
+Gemini CLI, GitHub Copilot, Kiro, OpenCode and VS Code configs on this machine.
+By default it only reads files: no servers started, nothing sent.
 
 Anything new, changed or removed is reported on every scan until you approve it.
 seesby approve accepts what the last scan showed, or only the items you name.

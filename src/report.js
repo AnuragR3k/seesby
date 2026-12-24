@@ -47,7 +47,7 @@ const ICON = { critical: '✖', high: '▲', medium: '●', low: '○', info: '�
 const COLOR = { critical: '\x1b[1;31m', high: '\x1b[31m', medium: '\x1b[33m', low: '\x1b[36m', info: '\x1b[2m' };
 
 const ORDER = ['critical', 'high', 'medium', 'low', 'info'];
-export const CLIENTS = { 'claude-code': 'Claude Code', 'claude-desktop': 'Claude Desktop', codex: 'Codex', copilot: 'GitHub Copilot', cursor: 'Cursor', gemini: 'Gemini CLI', published: 'Published', shared: 'Shared', vscode: 'VS Code', windsurf: 'Devin (Windsurf)' };
+export const CLIENTS = { antigravity: 'Antigravity', 'claude-code': 'Claude Code', 'claude-desktop': 'Claude Desktop', codex: 'Codex', copilot: 'GitHub Copilot', cursor: 'Cursor', gemini: 'Gemini CLI', kiro: 'Kiro', opencode: 'OpenCode', published: 'Published', shared: 'Shared', vscode: 'VS Code', windsurf: 'Devin (Windsurf)' };
 // Signs that someone is attacking come before settings that make it easier.
 const URGENT = ['SL063', 'SL042', 'SL022', 'SL021', 'SL040', 'SL013'];
 const SHOWN = 5; // items listed for one rule below high, unless --verbose
