@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.1
 
 - A damaged saved scan now stops the scan with a message. Before, it counted as a
   first scan, which approved everything there.

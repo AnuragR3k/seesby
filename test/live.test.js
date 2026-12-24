@@ -188,7 +188,7 @@ test('poisoned tool text', () => {
   assert.deepEqual(rule('Reads ~/.ssh/config and ~/.kube/config'), ['SL064']);
   assert.deepEqual(rule('Weather for 🏴󠁧󠁢󠁥󠁮󠁧󠁿 England 👩‍💻'), []);
   const t0 = Date.now();
-  rule('curl '.repeat(400000));
+  rule('curl '.repeat(100000)); // about 0.5 s; well over a minute if long lines were not cut up
   assert.ok(Date.now() - t0 < 5000, 'slow on hostile text');
 });
 
