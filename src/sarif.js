@@ -113,4 +113,4 @@ function replaceFolder(text, [dir, short]) {
 }
 
 /** A path as a relative address with forward slashes. */
-const address = (p) => p.split(path.sep).map((part) => encodeURIComponent(part.replace(/\p{Cs}/gu, '\ufffd'))).join('/');
+const address = (p) => p.split(path.sep === '\\' ? /[\\/]/ : '/').map((part) => encodeURIComponent(part.replace(/\p{Cs}/gu, '\ufffd'))).join('/');

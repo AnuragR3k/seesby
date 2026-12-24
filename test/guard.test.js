@@ -128,6 +128,6 @@ test('the command answers Claude Code, and blocks when it cannot check', (t) => 
 
 test('the settings in the README are the ones the command shows', () => {
   const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
-  const blocks = [...readme.matchAll(/```json\n([^]*?)```/g)].map((b) => JSON.parse(b[1]));
+  const blocks = [...readme.matchAll(/```json\r?\n([^]*?)```/g)].map((b) => JSON.parse(b[1]));
   assert.ok(blocks.some((b) => JSON.stringify(b) === JSON.stringify(setup())));
 });
