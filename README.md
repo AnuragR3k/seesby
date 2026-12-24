@@ -17,7 +17,7 @@ npx seesby scan
 These are from the website, [www.seesby.com](https://www.seesby.com).
 
 No account, no dependencies. A normal scan only reads files and sends nothing.
-Needs Node 18 or later. Version 0.1 is early: expect rough edges.
+Needs Node 18 or later. Seesby is early: expect rough edges.
 
 ```text
 seesby scan
@@ -189,7 +189,7 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: AnuragR3k/seesby@v0.8.0
+      - uses: AnuragR3k/seesby@v0.9.0
 ```
 
 The run's summary page lists every server, skill, hook, plugin and instruction file
