@@ -11,6 +11,7 @@ import { checkJson, checkText } from '../src/check-report.js';
 import { toJson, toText } from '../src/report.js';
 import { checkSarif, scanSarif } from '../src/sarif.js';
 import { runFix } from '../src/fix.js';
+import { GuardError, answer, judge, setup } from '../src/guard.js';
 import { VERSION, cleanName, shortName, tilde } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
 
@@ -26,6 +27,7 @@ Usage:
   seesby fix [<rule> [name...]] [--write]
   seesby check [--base <commit>]
   seesby report [scan.json...] [--for <name>] [--by <name>]
+  seesby guard [--policy <file>]
   seesby rules
 
 Scans Claude Code, Claude Desktop, Codex, Cursor, Devin (Windsurf), Gemini CLI,
@@ -43,6 +45,9 @@ seesby fix shows how it would repair the problems that have one safe answer, suc
 as a permission check that is switched off, and changes nothing. With --write it
 makes those changes in your own settings and the current project, and keeps a
 backup. Everything else needs a person.
+
+seesby guard makes Claude Code ask Seesby before each MCP tool runs, and stops
+servers you have not approved. Run it in a terminal to see how to turn it on.
 
 seesby report writes a page you can print or hand to someone, from a new scan or
 from files made with scan --json, such as one per developer.
@@ -79,7 +84,7 @@ Options:
   --reason <text>      accept: why this is fine, for your own list
   --for, --by <name>   report: who it is for, and who made it
   --soc2               report: add a table for a SOC 2 audit
-  --policy <file>      scan, report, check: your company's own rules
+  --policy <file>      scan, report, check, guard: your company's own rules
   --out <file>         report: where to write it (default: seesby-report.html)
   --write              fix: make the changes instead of only showing them
   --undo               accept: show this warning again
@@ -129,7 +134,7 @@ function parseArgs(argv) {
   if (o.write && o.cmd !== 'fix') throw new Error('--write only works with fix');
   if ((o.undo || o.reason) && o.cmd !== 'accept') throw new Error('--undo and --reason only work with accept');
   if ((o.for || o.by || o.out) && o.cmd !== 'report') throw new Error('--for, --by and --out only work with report');
-  if (o.policy && !['scan', 'report', 'check'].includes(o.cmd)) throw new Error('--policy only works with scan, report and check');
+  if (o.policy && !['scan', 'report', 'check', 'guard'].includes(o.cmd)) throw new Error('--policy only works with scan, report, check and guard');
   if (o.soc2 && o.cmd !== 'report') throw new Error('--soc2 only works with report');
   if (o.policy && o.cmd === 'report' && o.names.length) throw new Error('--policy works on a new scan. For saved scans, give it to: seesby scan --json');
   if (o.advisories && !['scan', 'report'].includes(o.cmd)) throw new Error('--advisories only works with scan and report');
@@ -198,6 +203,23 @@ function policyFrom(file) {
   return readPolicy(text, file);
 }
 
+/** Answers Claude Code, or in a terminal shows how to turn it on. Exit code 2 blocks the tool. */
+function runGuard(o) {
+  if (process.stdin.isTTY) {
+    process.stdout.write(`seesby guard stops Claude Code from using an MCP server you have not approved.\n\n1. npm install -g seesby\n2. seesby scan        (what is there now counts as approved)\n3. Add this to ~/.claude/settings.json:\n\n${JSON.stringify(setup(), null, 2)}\n`);
+    return 0;
+  }
+  try {
+    const out = answer(judge(JSON.parse(fs.readFileSync(0, 'utf8')), { policy: policyFrom(o.policy), projectDir: process.env.CLAUDE_PROJECT_DIR }));
+    if (out) process.stdout.write(out + '\n');
+    return 0;
+  } catch (e) {
+    const known = e instanceof GuardError || e instanceof StateError || e instanceof PolicyError;
+    process.stderr.write(`Seesby could not check this tool, so it was blocked. ${known ? e.message : `Something went wrong: ${cleanName(e.message, 300)}`}\n`);
+    return 2;
+  }
+}
+
 /** What the scan may do on the network. Says what is sent before it is sent. */
 const online = (o) => ({
   live: o.live, liveNet: o.liveNet, advisories: o.advisories,
@@ -253,7 +275,7 @@ async function main() {
     o = parseArgs(process.argv.slice(2));
   } catch (e) {
     process.stderr.write(e.message + '\n\n' + HELP);
-    return 1;
+    return process.argv[2] === 'guard' ? 2 : 1; // for Claude Code, 1 would let the tool run
   }
   if (o.version) {
     process.stdout.write(VERSION + '\n');
@@ -272,6 +294,7 @@ async function main() {
   if (o.cmd === 'fix') return runFix({ ...o, command: COMMAND });
   if (o.cmd === 'report') return runReport(o);
   if (o.cmd === 'check') return runCheck(o);
+  if (o.cmd === 'guard') return runGuard(o);
   if (o.cmd !== 'scan') {
     process.stderr.write(`Unknown command: ${o.cmd}\n\n${HELP}`);
     return 1;

@@ -1,0 +1,52 @@
+// seesby guard: Claude Code runs it before each MCP tool and it answers whether the
+// tool may run. It reads files only: nothing is saved, started or sent.
+import path from 'node:path';
+import { checkPolicy } from './policy.js';
+import { scan } from './scan.js';
+import { cleanName, shortName } from './util.js';
+
+export class GuardError extends Error {}
+
+/** What to put in ~/.claude/settings.json. onFailure: a hook that breaks or hangs blocks the tool too. */
+export const setup = (command = 'seesby guard') => ({ hooks: { PreToolUse: [{ matcher: '^mcp__', hooks: [{ type: 'command', command, timeout: 30, onFailure: 'block' }] }] } });
+
+const norm = (s) => s.replace(/[^a-zA-Z0-9_-]/g, '_');
+/** What the tools of a server start with. A plugin's server is called "plugin@market/server" here. */
+function toolPrefix(item) {
+  const m = item.details.pluginRoot && item.name.match(/^(.+?)(?:@[^/]*)?\/(.+)$/s);
+  return `mcp__${norm(m ? `plugin_${m[1]}_${m[2]}` : item.name)}__`;
+}
+
+const within = (dir, p) => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+
+/**
+ * input: what Claude Code sends a PreToolUse hook. opts: { policy, projectDir }, and what scan() takes.
+ * Returns null when Seesby has nothing against it, or { decision: 'deny' | 'ask', reason }.
+ */
+export function judge(input, { policy, projectDir, ...opts } = {}) {
+  if (!input || typeof input !== 'object' || typeof input.tool_name !== 'string') throw new GuardError('Claude Code sent something Seesby does not understand.');
+  const tool = input.tool_name;
+  if (!tool.startsWith('mcp__')) return null;
+  // An agent may be working in a subfolder, and the settings are at the top.
+  const here = [projectDir, input.cwd].filter((d) => typeof d === 'string' && path.isAbsolute(d)).map((d) => path.resolve(d));
+  if (!here.length) throw new GuardError('Claude Code did not say which folder it works in.');
+  const r = scan({ ...opts, cwd: here[0], projects: here, allProjects: false, saveState: false });
+
+  const servers = r.items.filter((i) => i.client === 'claude-code' && i.kind === 'mcp-server' && (!i.project || here.some((d) => within(path.resolve(i.project), d))) && tool.startsWith(toolPrefix(i)));
+  if (!servers.length) return { decision: 'ask', reason: `Seesby found no settings for the server behind ${cleanName(tool, 200)}, so it cannot check it. This is normal for connectors of your Claude account.` };
+
+  // Two servers may share a name, and which one runs is not certain here. All must be fine.
+  for (const it of servers) {
+    const [f] = policy ? checkPolicy({ ...it, details: { ...it.details, disabled: false } }, policy) : [];
+    if (f) return { decision: 'deny', reason: `Seesby: ${f.title}. ${f.detail}` };
+  }
+  if (r.drift.baseline) return { decision: 'ask', reason: 'Seesby has no saved scan to compare with. Run "seesby scan" once in a terminal.' };
+  for (const it of servers) {
+    const f = r.findings.find((x) => ['SL030', 'SL031'].includes(x.rule) && x.client === it.client && x.source === it.source && (x.project ?? null) === (it.project ?? null) && x.item === `mcp-server:${it.name}`);
+    if (f) return { decision: 'deny', reason: `Seesby: the MCP server ${cleanName(shortName(it.name), 200)} is ${f.rule === 'SL031' ? 'new' : 'not what was approved'}. ${f.detail} Only the user may approve it, by running "seesby scan" and then "seesby approve" in a terminal. Do not do that for them.` };
+  }
+  return null;
+}
+
+/** The answer in the form Claude Code reads. No answer leaves its own permission rules in charge. */
+export const answer = (d) => (d ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: d.decision, permissionDecisionReason: d.reason } }) : '');

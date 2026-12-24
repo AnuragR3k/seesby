@@ -74,6 +74,40 @@ A changed item says what is different, such as `arguments`, `env API_KEY` or
 hashes, not your settings. Items approved with 0.6.0 or older get this from the
 first scan that finds them unchanged, or once you approve them again.
 
+## Blocking what you have not approved
+
+A scan tells you afterwards. With `seesby guard`, Claude Code asks Seesby before each MCP
+tool runs, and a server that is new or changed since you approved it is stopped:
+
+```bash
+npm install -g seesby
+seesby scan
+```
+
+What is there at that first scan counts as approved. Then add this to
+`~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__",
+        "hooks": [{ "type": "command", "command": "seesby guard", "timeout": 30, "onFailure": "block" }]
+      }
+    ]
+  }
+}
+```
+
+To also enforce [your company's rules](#your-companys-own-rules), use the command
+`seesby guard --policy /path/to/policy.json`. A server that is not allowed there is stopped
+even if someone approved it.
+
+When Seesby finds nothing wrong, Claude Code's own permission rules decide as before: the
+guard never allows more. If it cannot do its check, the tool is blocked. For a server it
+finds no settings for, such as a connector of your Claude account, it has Claude Code ask you.
+
 ## Accepting a warning
 
 Some warnings are fine once you have read them. Hide one by its rule and name:
@@ -399,8 +433,12 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
   or address. It lists the others as not known, and never guesses. It counts what servers
   add, not what the agent can do by itself, such as reading your project. It does not
   look at which single tools you switched off.
-- A policy covers MCP servers, not skills, plugins or hooks. It reports; it does not stop an
-  agent from starting a server. `localPrograms` looks at the program, not at what it does.
+- The guard is for Claude Code only. It stops tools, not the start of a server: a local one
+  already ran its start command when Claude Code opened. It compares settings and local
+  scripts, not what a server says or does. An agent that may run any command could also
+  approve things or change these files, so it is no sandbox.
+- A policy covers MCP servers, not skills, plugins or hooks. Only the guard stops a tool;
+  a scan just reports. `localPrograms` looks at the program, not at what it does.
 - `--advisories` finds only what someone has reported. It looks at the package a command
   names, not at what that package depends on, and not at containers, programs you
   installed, or a registry set in `.npmrc`: a private name from there is sent as well.
