@@ -22,7 +22,10 @@ const RUNNERS = [
 const program = (w) => w.split(/[\\/]/).pop().replace(/\.(cmd|exe)$/i, '').toLowerCase();
 
 /** The packages one command downloads and runs: [{ ecosystem, name, version }], version null when not fixed. */
-export function commandPackages(words) {
+export const commandPackages = (words) => commandSources(words).filter(Boolean);
+
+/** The same, with null for each source that is not a name in the public registry. */
+export function commandSources(words) {
   const all = words.flatMap((w) => (/\s/.test(w) ? w.split(/[\s;&|]+/) : [w])).map((w) => w.replace(/^["']|["']$/g, '')).filter(Boolean);
   return all.flatMap((_, i) => {
     const found = RUNNERS.find(([names]) => names.every((n, k) => all[i + k] && (k ? all[i + k] : program(all[i])) === n));
@@ -37,12 +40,12 @@ function runnerPackages(args, how) {
   for (let i = 0; i < args.length && first === null; i++) {
     const [flag, inline] = args[i].startsWith('-') ? args[i].split(/=(.*)/s) : [null];
     if (!flag) first = args[i];
-    else if (how.own.includes(flag)) return []; // another registry: the name may be private there
+    else if (how.own.includes(flag)) return [null]; // another registry: the name may be private there
     else if (how.pick.includes(flag)) picked.push(inline ?? args[++i]);
     else if (how.also?.includes(flag)) extra.push(...(inline ?? args[++i] ?? '').split(','));
     else if (how.skip.includes(flag) && inline === undefined) i++;
   }
-  return [...(picked.length ? picked : [first]), ...extra].map((s) => parseSpec(s, how.ecosystem)).filter(Boolean);
+  return [...(picked.length ? picked : [first]), ...extra].map((s) => parseSpec(s, how.ecosystem));
 }
 
 /** "pkg@1.2.3" and the like. Null for folders, addresses and anything else that is not a registry name. */

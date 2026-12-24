@@ -6,6 +6,10 @@
   in the public list at osv.dev, and warns when one is known to be malicious (SL080) or has
   a known security hole (SL081, SL082). It says which version has the fix. Off by default:
   it sends package names and versions, and nothing else. `seesby report` takes it too.
+- A company can write down which MCP servers are allowed or blocked, and how much each rule
+  weighs, in `.github/seesby-policy.json`. `seesby check` and the GitHub Action use the
+  version from before the pull request. New rules SL090 and SL091, and `--policy <file>`.
+- `seesby report --soc2` adds a table of the SOC 2 criteria the problems have to do with.
 
 ## 0.8.0
 

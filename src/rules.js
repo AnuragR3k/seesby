@@ -48,6 +48,8 @@ export const RULES = {
   SL082: { severity: 'medium', owasp: 'ASI04', title: 'Agent runs a package with a known security hole' },
   SL083: { severity: 'info', owasp: 'ASI04', title: 'Package could not be looked up' },
   SL084: { severity: 'medium', owasp: 'ASI04', title: 'Some versions of this package were malicious' },
+  SL090: { severity: 'high', owasp: 'ASI04', title: 'MCP server is not on your company\'s list' },
+  SL091: { severity: 'high', owasp: 'ASI04', title: 'MCP server is blocked by your company' },
 };
 
 const FIXES = {
@@ -91,6 +93,8 @@ const FIXES = {
   SL082: 'Move to a version with the fix and pin it. If there is none, read the entry on osv.dev and decide if it matters here.',
   SL083: 'Check your connection and scan again.',
   SL084: 'Pin a version that is not on the list. Without a fixed version Seesby cannot tell which one ran here.',
+  SL090: 'Turn it off, or ask the people who keep the list to add it.',
+  SL091: 'Remove this server.',
   SL050: 'Fix the syntax error, then scan again. Tools declared in this file are missing from the report.',
 };
 

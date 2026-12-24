@@ -6,6 +6,7 @@ import { StateError, approve } from '../src/drift.js';
 import { accept, canAccept, listAccepted, needsApprove } from '../src/accept.js';
 import { MARK, OLD_MARK, ReportError, computerNames, decode, readScan, reportHtml } from '../src/customer-report.js';
 import { check, blocking, CheckError } from '../src/check.js';
+import { PolicyError, readPolicy } from '../src/policy.js';
 import { checkJson, checkText } from '../src/check-report.js';
 import { toJson, toText } from '../src/report.js';
 import { VERSION, cleanName, shortName, tilde } from '../src/util.js';
@@ -68,6 +69,8 @@ Options:
   --base <commit>      check: compare with this commit or branch (default: main branch)
   --reason <text>      accept: why this is fine, for your own list
   --for, --by <name>   report: who it is for, and who made it
+  --soc2               report: add a table for a SOC 2 audit
+  --policy <file>      scan, report, check: your company's own rules
   --out <file>         report: where to write it (default: seesby-report.html)
   --undo               accept: show this warning again
   --no-color           Plain output
@@ -96,7 +99,11 @@ function parseArgs(argv) {
     else if (['--for', '--by', '--out'].includes(a)) {
       o[a.slice(2)] = argv[++i];
       if (!o[a.slice(2)]) throw new Error(`${a} needs a value`);
-    } else if (a === '--undo') o.undo = true;
+    } else if (a === '--policy') {
+      o.policy = argv[++i];
+      if (!o.policy) throw new Error('--policy needs a file');
+    } else if (a === '--soc2') o.soc2 = true;
+    else if (a === '--undo') o.undo = true;
     else if (a === '--reason') {
       o.reason = argv[++i];
       if (!o.reason) throw new Error('--reason needs a text');
@@ -107,6 +114,9 @@ function parseArgs(argv) {
   }
   if ((o.undo || o.reason) && o.cmd !== 'accept') throw new Error('--undo and --reason only work with accept');
   if ((o.for || o.by || o.out) && o.cmd !== 'report') throw new Error('--for, --by and --out only work with report');
+  if (o.policy && !['scan', 'report', 'check'].includes(o.cmd)) throw new Error('--policy only works with scan, report and check');
+  if (o.soc2 && o.cmd !== 'report') throw new Error('--soc2 only works with report');
+  if (o.policy && o.cmd === 'report' && o.names.length) throw new Error('--policy works on a new scan. For saved scans, give it to: seesby scan --json');
   if (o.advisories && !['scan', 'report'].includes(o.cmd)) throw new Error('--advisories only works with scan and report');
   if (o.undo && !o.names.length) throw new Error('--undo needs a rule, such as: accept --undo SL010 my-server');
   for (const k of ['min', 'failOn']) {
@@ -151,6 +161,7 @@ function runAccept({ names: [id, ...names], undo, reason }) {
   const rule = id.toUpperCase();
   if (!Object.hasOwn(RULES, rule)) return fail(`There is no rule "${cleanName(id)}". Start with the rule, such as: ${COMMAND} accept SL010 my-server`);
   if (needsApprove(rule)) return fail(`${rule} is about a change. Use ${COMMAND} approve for that.`);
+  if (rule.startsWith('SL09')) return fail(`${rule} comes from your company's rules. Ask the people who keep them.`);
   if (!canAccept(rule)) return fail(`${rule} cannot be accepted: it would hide something that was not checked or can change without a trace.`);
   const r = accept(file, rule, names, { undo, reason, home });
   if (!r) return fail('Nothing to accept yet. Run a scan first.');
@@ -159,6 +170,17 @@ function runAccept({ names: [id, ...names], undo, reason }) {
   if (!r.done.length) return fail('Nothing was changed.');
   say(`${undo ? 'Shown again from the next scan' : 'Accepted'}: ${r.done.length}\n${r.done.map(line).join('\n')}`);
   return 0;
+}
+
+function policyFrom(file) {
+  if (!file) return undefined;
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    throw new PolicyError(`Cannot read ${cleanName(file, 400)}.`);
+  }
+  return readPolicy(text, file);
 }
 
 /** What the scan may do on the network. Says what is sent before it is sent. */
@@ -181,12 +203,12 @@ async function runReport(o) {
       return readScan(decode(buf), names[i]);
     });
     if (!scans.length) {
-      const opts = { projects: o.projects, allProjects: !o.onlyCwd, saveState: false, ...online(o) };
+      const opts = { projects: o.projects, allProjects: !o.onlyCwd, saveState: false, policy: policyFrom(o.policy), ...online(o) };
       scans.push(readScan(toJson(opts.live || opts.advisories ? await scanOnline(opts) : scan(opts)), 'This computer'));
     }
     // Only a report made earlier is replaced, never another file.
     if (fs.existsSync(out) && !(fs.statSync(out).isFile() && [MARK, OLD_MARK].some((m) => fs.readFileSync(out, 'utf8').slice(0, 200).includes(m)))) throw new ReportError(`${cleanName(out, 400)} exists and is not a Seesby report. Choose another name with --out.`);
-    fs.writeFileSync(out, reportHtml(scans, { forWhom: o.for, by: o.by }), { mode: 0o600 });
+    fs.writeFileSync(out, reportHtml(scans, { forWhom: o.for, by: o.by, soc2: o.soc2 }), { mode: 0o600 });
     process.stdout.write(`Wrote ${cleanName(out, 400)} from ${scans.length} ${scans.length === 1 ? 'scan' : 'scans'}. Open it in a browser. To get a PDF, print it.\n`);
     return 0;
   } catch (e) {
@@ -199,7 +221,7 @@ async function runReport(o) {
 function runCheck(o) {
   const failOn = o.failOn ?? 'high';
   try {
-    const r = check({ base: o.base });
+    const r = check({ base: o.base, policy: policyFrom(o.policy) });
     const color = !o.noColor && process.stdout.isTTY && !process.env.NO_COLOR;
     process.stdout.write((o.json ? checkJson(r, failOn) : checkText(r, { failOn, color, minSeverity: o.min, width: Math.min(110, Math.max(60, process.stdout.columns || 100)) })) + '\n');
     return blocking(r, failOn).length ? 2 : 0;
@@ -239,7 +261,7 @@ async function main() {
     return 1;
   }
 
-  const opts = { projects: o.projects, allProjects: !o.onlyCwd, saveState: !o.noSave, ...online(o) };
+  const opts = { projects: o.projects, allProjects: !o.onlyCwd, saveState: !o.noSave, policy: policyFrom(o.policy), ...online(o) };
   if (o.live) opts.onStart = (s) => process.stderr.write(`Checking ${s.length} MCP ${s.length === 1 ? 'server' : 'servers'} live...\n`);
   const result = o.live || o.advisories ? await scanOnline(opts) : scan(opts);
   if (o.json) process.stdout.write(toJson(result) + '\n');
@@ -257,7 +279,7 @@ async function main() {
 try {
   process.exitCode = await main();
 } catch (e) {
-  if (!(e instanceof StateError)) throw e;
+  if (!(e instanceof StateError || e instanceof PolicyError)) throw e;
   process.stderr.write(e.message + '\n');
   process.exitCode = 1;
 }

@@ -102,6 +102,9 @@ each person runs `npx seesby scan --json --no-save > amy.json` and you combine t
 npx seesby report amy.json bo.json --for "Example Co" --by "Your name"
 ```
 
+Add `--soc2` for a table that shows which SOC 2 criteria the problems have to do with. It
+helps an auditor find their way. It does not prove that a control works.
+
 A scan file and a report name your files, tools and weak spots. Share them with care.
 
 ## Check pull requests
@@ -147,6 +150,32 @@ npx seesby check
 ```
 
 It looks at commits, so commit first. `--base <commit>` compares with something else.
+
+## Your company's own rules
+
+Write down which MCP servers people may use, and put the file in your repository as
+`.github/seesby-policy.json`:
+
+```json
+{
+  "allow": ["mcp.sentry.dev", "@playwright/mcp", "@your-company/*", "ghcr.io/github/github-mcp-server"],
+  "block": ["@browsermcp/mcp"],
+  "localPrograms": "allow",
+  "levels": { "SL010": "high" },
+  "message": "Ask in #security to add a server."
+}
+```
+
+Every part is optional. `allow` and `block` hold package, image or host names, without a
+version, and `*` stands for anything. A server is judged by what it runs or connects to,
+never by the name someone gave it, and one that runs two packages needs both on the list.
+`block` wins. Programs on the computer itself, such as `node server.js`, are fine unless
+`localPrograms` is `"block"`. `levels` makes a rule weigh more or less.
+
+`seesby check` and the GitHub Action find the file on their own. They use the version from
+before the pull request, so a change cannot loosen the rules it is checked with. On a
+computer, name the file: `npx seesby scan --policy policy.json`. A file with a mistake
+stops the check with a message.
 
 ## Options
 
@@ -310,6 +339,8 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
   or address. It lists the others as not known, and never guesses. It counts what servers
   add, not what the agent can do by itself, such as reading your project. It does not
   look at which single tools you switched off.
+- A policy covers MCP servers, not skills, plugins or hooks. It reports; it does not stop an
+  agent from starting a server. `localPrograms` looks at the program, not at what it does.
 - `--advisories` finds only what someone has reported. It looks at the package a command
   names, not at what that package depends on, and not at containers, programs you
   installed, or a registry set in `.npmrc`: a private name from there is sent as well.
