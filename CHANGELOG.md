@@ -5,6 +5,18 @@
 - `seesby catalog` keeps the MCP servers your team approved in one shared file. `share`
   offers one of yours without its keys, `use` adds one to a project for Claude Code, Cursor
   or VS Code. `"allowCatalog": true` in your company's rules allows exactly those servers.
+- `seesby send` gives this computer's scan to your company's Seesby Team server, a separate
+  product, and brings back your company's rules for `scan`, `report` and `guard`.
+- Tasks that VS Code or Cursor starts by itself when a folder is opened are now listed and
+  checked, with every task they lead to (SL023).
+- Claude Code settings that run a command, such as `apiKeyHelper` and `statusLine`, are now
+  listed, checked and watched like hooks.
+- New warnings for settings that make other programs load extra code, such as `BASH_ENV` or
+  `NODE_OPTIONS --require` (SL019), and for a repository that approves its own MCP servers
+  (SL024). A hook that sends a key file away is now a high warning (SL022).
+- More kinds of keys are left out of what a scan shows and saves with `--json`: in headers,
+  `user:password` logins, webhook addresses, and the command itself. If you shared a scan
+  made by an older version, check it for these.
 
 ## 0.9.0
 

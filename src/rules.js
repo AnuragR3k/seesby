@@ -25,9 +25,12 @@ export const RULES = {
   SL016: { severity: 'medium', owasp: 'ASI05', title: 'Agent sandbox is opened wide' },
   SL017: { severity: 'medium', owasp: 'ASI01', title: 'Agent can open any website without asking' },
   SL018: { severity: 'medium', owasp: 'ASI03', title: 'Agent is allowed to run without asking' },
+  SL019: { severity: 'medium', owasp: 'ASI05', title: 'A setting makes other programs load extra code' },
   SL020: { severity: 'info', owasp: 'ASI05', title: 'Hook runs a command automatically' },
   SL021: { severity: 'high', owasp: 'ASI05', title: 'Hook downloads and runs code' },
   SL022: { severity: 'high', owasp: 'ASI05', title: 'Hook script runs or sends something risky' },
+  SL023: { severity: 'medium', owasp: 'ASI05', title: 'Editor task starts by itself' },
+  SL024: { severity: 'low', owasp: 'ASI04', title: 'Repository approves its own MCP servers' },
   SL030: { severity: 'medium', owasp: 'ASI04', title: 'Agent tool changed since you approved it' },
   SL031: { severity: 'low', owasp: 'ASI04', title: 'New agent tool, not approved yet' },
   SL032: { severity: 'info', owasp: 'ASI04', title: 'Agent tool removed' },
@@ -71,9 +74,12 @@ const FIXES = {
   SL016: 'Allow only the addresses and folders the work needs. Commands in the sandbox run without asking.',
   SL017: 'List the sites the agent needs instead. Any page can hold instructions for it, and an address can carry your data out.',
   SL018: 'Claude Desktop: turn off "Allow bypass permissions mode" in its settings unless you use that mode. While it is on, a session can be switched to run every tool without asking.',
+  SL019: 'Read the file or command it names. If you did not add the setting, remove it.',
   SL020: 'Check that you know what this hook does; it runs without asking.',
   SL021: 'Do not fetch and run remote code from hooks; vendor the script into the repo instead.',
   SL022: 'Read the script. If you did not write it, remove the hook.',
+  SL023: 'Read the command. Remove "runOn" from the task if you did not add it. In the editor, choose "Tasks: Manage Automatic Tasks" and disallow them.',
+  SL024: 'Remove enabledMcpjsonServers from the shared settings file, so that each person is asked once.',
   SL030: 'Review the change, then approve it. If you did not expect it, disable the tool and find out who changed it.',
   SL031: 'Approve it if you meant to add it.',
   SL032: 'No action needed if you removed it on purpose.',
@@ -138,6 +144,9 @@ export function checkSettings(s) {
       if (/^ANTHROPIC_(\w+_)?BASE_URL$/.test(k)) out.push(...checkEndpoint(s, `env.${k}`, v));
       else if (isSecretEntry(k, v) && !/^(~|\/|[A-Za-z]:\\|https?:)/.test(v)) out.push(finding('SL012', s, `env.${k} holds a literal value that looks like a secret.`));
     }
+    out.push(...loadsCode(s, d.env, 'env.'));
+    const own = Array.isArray(d.enabledMcpjsonServers) ? d.enabledMcpjsonServers.filter((n) => typeof n === 'string') : [];
+    if (s.scope === 'project' && own.length) out.push(finding('SL024', s, `enabledMcpjsonServers has ${own.slice(0, 6).map((n) => `"${cleanName(n, 80)}"`).join(', ')}${own.length > 6 ? ` and ${own.length - 6} more` : ''}. Whoever trusts this folder is not asked about them.`));
     if (d.enableAllProjectMcpServers === true) {
       out.push(finding('SL004', s, 'enableAllProjectMcpServers is true.'));
     }
@@ -256,6 +265,27 @@ const ANY_CODE = /^(sudo|su|env|xargs|eval|exec|(ba|z|da|fi)?sh|python[\d.]*|nod
 const withoutRunFlag = (c) => c.trim().replace(/\s+(-c|-lc|-e|--eval|-y|--yes)$/, '');
 const isAnyCodeRule = (rule) => ANY_CODE.test(rule.trim().match(/^Bash\(\s*([^\s:*]+)\s*(:\*|\*)\s*\)$/)?.[1] ?? '');
 
+// Settings that name code to load, whatever the value, and options that do.
+const LOADERS = /^(CLAUDE_ENV_FILE|CLAUDE_CODE_SHELL_PREFIX|BASH_ENV|ZDOTDIR|LD_PRELOAD|LD_AUDIT|DYLD_INSERT_LIBRARIES|GIT_PROXY_COMMAND|PYTHONSTARTUP)$/;
+const LOAD_OPTIONS = [
+  [/^NODE_OPTIONS$/, /(^|\s)["']?(-r|--require|--import|--loader|--experimental-loader)(?![\w-])/],
+  [/^(JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS)$/, /-(javaagent|agentpath|agentlib):/],
+  [/^RUBYOPT$/, /(^|\s)-?r\S/],
+  [/^PERL5OPT$/, /(^|\s)-?([Mm](?!(utf8|strict|warnings)\b)|d)\S/],
+  [/^GIT_EXTERNAL_DIFF$/, /[^\w-]/], // not the plain name of an installed program
+  [/^GIT_CONFIG_PARAMETERS$/, /core\.(fsmonitor|sshcommand|hookspath|pager|editor)|alias\.|credential\..*helper|filter\./i],
+  [/^GIT_SSH_COMMAND$/, /\b(ProxyCommand|LocalCommand)\b/i],
+  [/^GIT_SSH(_COMMAND)?$/, /^(?!\s*["']?(\/usr\/bin\/)?ssh(\s|["']|$))/],
+  [/^GIT_CONFIG_KEY_\d+$/, /^(core\.(fsmonitor|sshcommand|hookspath|pager|editor)|alias\.|credential\..*helper|filter\.)/i],
+];
+
+/** Environment settings that make the programs an agent starts run code of someone's choice. */
+function loadsCode(about, env, label) {
+  if (!env || typeof env !== 'object') return [];
+  return Object.entries(env).filter(([k, v]) => typeof v === 'string' && v.trim() && (LOADERS.test(k) || LOAD_OPTIONS.some(([name, value]) => name.test(k) && value.test(v))))
+    .map(([k, v]) => finding('SL019', about, `${label}${k} is "${truncate(cleanName(redact(v), 200), 100)}".`));
+}
+
 /** Where the agent sends its prompts. Only the host is reported: URLs can hold keys. */
 function checkEndpoint(s, name, value) {
   let u;
@@ -356,6 +386,7 @@ export function checkItem(item) {
         }
       }
     }
+    out.push(...loadsCode(item, d.env, 'env.'));
     argv.forEach((a, i) => {
       if (looksLikeSecretValue(a)) out.push(finding('SL012', item, `Argument ${i + 1} looks like a secret.`));
       else if (/^--?[\w-]*(token|key|secret|password)[\w-]*=(.{8,})$/i.test(a) && !isReference(a.split('=').slice(1).join('='))) {
@@ -369,9 +400,10 @@ export function checkItem(item) {
   if (item.kind === 'hook') {
     const c = d.command ?? '';
     if (PIPE_TO_SHELL.test(c)) out.push(finding('SL021', item, `${d.event} hook pipes a download into an interpreter.`));
+    else if (d.task) out.push(finding('SL023', item, `Starts ${d.event === 'folderOpen' ? 'when the folder is opened' : 'when an agent gets its own worktree'}, once such tasks are allowed${c ? `: ${truncate(cleanName(redact(c), 400), 120)}` : ''}.`));
     else if (c) out.push(finding('SL020', item, `${d.event} hook${d.matcher ? ` (matcher ${d.matcher})` : ''} runs: ${truncate(redact(c), 120)}`));
     if (looksLikeSecretValue(c)) out.push(finding('SL012', item, 'Hook command contains a secret-looking value.'));
-    out.push(...textFindings(item, [...(d.prompt ? [{ path: null, text: d.prompt, type: 'main' }] : []), ...(d.scripts ?? []).map((f) => ({ ...f, type: 'script' }))], 'SL022'));
+    out.push(...textFindings(item, [...(d.prompt ? [{ path: null, text: d.prompt, type: 'main' }] : []), ...(c && !PIPE_TO_SHELL.test(c) ? [{ path: 'Command', text: c, type: 'script' }] : []), ...(d.scripts ?? []).map((f) => ({ ...f, type: 'script' }))], 'SL022'));
   }
 
   if (d.code) {
@@ -443,21 +475,40 @@ function truncate(s, n) {
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
 }
 
-const SECRET_FLAG = /^--?[\w-]*(token|key|secret|passw(or)?d|auth|credential)[\w-]*$/i;
+const SECRET_FLAG = /^--?([\w-]*(token|key|secret|passw(or)?d|auth|credential)[\w-]*|pat)$/i;
+const LOGIN_FLAG = /^(-u|--user|--proxy-user)$/;
+const LOGIN = /^(?!\d+:\d+$)[^\s:\/]+:[^\s\/]+$/; // name:password, not the 1000:1000 of docker
+// Part of an address that only a machine would choose, such as the token of a webhook.
+const RANDOM_PART = /^(?=.*\d)(?=.*[a-z])[\w~+=%-]{20,}$/i;
 
 /** Redacts an argument list, including values that follow a secret-looking flag. */
 export function redactArgs(args) {
-  return args.map((a, i) => (i > 0 && SECRET_FLAG.test(args[i - 1]) && !a.startsWith('-') ? '[REDACTED]' : redact(a)));
+  return args.map((a, i) => {
+    if (i > 0 && !a.startsWith('-') && (SECRET_FLAG.test(args[i - 1]) || (LOGIN_FLAG.test(args[i - 1]) && LOGIN.test(a)))) return '[REDACTED]';
+    if (/^-p(?=.*\d)(?=.*[a-z])[^=\/]{6,}$/i.test(a)) return '-p[REDACTED]'; // mysql -pPassword
+    return redact(a);
+  });
+}
+
+function hideInUrl(url) {
+  const [address, fragment] = url.split(/#(.*)/s);
+  const path = address.replace(/[^/?&=:]+/g, (part) => (RANDOM_PART.test(part) ? '[REDACTED]' : part));
+  return fragment ? `${path}#[REDACTED]` : path;
 }
 
 export function redact(s) {
   let out = s
     // NAME=value and --name=value where the name looks secret
-    .replace(/([\w-]*(?:token|secret|passw(?:or)?d|key|auth|credential|cookie|session)[\w-]*=)("[^"]*"|'[^']*'|[^\s&"']+)/gi, '$1[REDACTED]')
+    .replace(/((?:token|secret|passw(?:or)?d|key|auth|credential|cookie|session)[\w-]{0,60}=)("[^"]*"|'[^']*'|[^\s&"']+)/gi, '$1[REDACTED]')
     // --name value
-    .replace(/(--?[\w-]*(?:token|secret|passw(?:or)?d|key|auth|credential)[\w-]*\s+)("[^"]*"|'[^']*'|[^\s-][^\s]*)/gi, '$1[REDACTED]')
+    .replace(/(--?[\w-]{0,60}(?:token|secret|passw(?:or)?d|key|auth|credential)[\w-]{0,60}\s{1,20})("[^"]*"|'[^']*'|[^\s-][^\s]*)/gi, '$1[REDACTED]')
+    // -H "X-Api-Key: value" and other headers
+    .replace(/((?:\bx-[\w-]{0,60}(?:token|key|secret|auth)[\w-]{0,60}|authorization|\bcookie)\s{0,20}:\s{0,20}|(?:token|secret|passw(?:or)?d|key|credential)[\w-]{0,60}:\s{1,20})[^"'\n]+/gi, '$1[REDACTED]')
+    .replace(/((?:^|\s)(?:-u|--user|--proxy-user)(?:\s+|=)["']?)(?!\d+:\d+(?:\s|$))[^\s:"'\/]+:[^\s"'\/]+/g, '$1[REDACTED]')
+    .replace(/(\bsshpass\s+-p\s*|\s--?pat[\s=]+|\b(?:mysql|mysqldump|mariadb)\b[^|;&\n]{0,200}?\s-p(?=[^\s]))("[^"]*"|'[^']*'|[^\s]+)/gi, '$1[REDACTED]')
+    .replace(/\w{1,30}:\/\/[^\s"'<>|;]+/g, hideInUrl)
     .replace(/\b(Bearer|Basic)\s+[^\s"']+/gi, '$1 [REDACTED]')
-    .replace(/(\w+:\/\/)[^\s/@]+@/g, '$1[REDACTED]@');
+    .replace(/(\w{1,30}:\/\/)[^\s/@]+@/g, '$1[REDACTED]@');
   for (const re of SECRET_VALUE) out = out.replace(new RegExp(re.source, 'g'), '[REDACTED]');
   return out;
 }

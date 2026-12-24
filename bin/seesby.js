@@ -7,13 +7,14 @@ import { StateError, approve } from '../src/drift.js';
 import { accept, canAccept, listAccepted, needsApprove } from '../src/accept.js';
 import { MARK, OLD_MARK, ReportError, computerNames, decode, readScan, reportHtml } from '../src/customer-report.js';
 import { check, blocking, CheckError } from '../src/check.js';
-import { PolicyError, readPolicy } from '../src/policy.js';
+import { PolicyError } from '../src/policy.js';
 import { checkJson, checkText } from '../src/check-report.js';
 import { toJson, toText } from '../src/report.js';
 import { checkSarif, scanSarif } from '../src/sarif.js';
-import { CATALOG_FILE } from '../src/catalog.js';
 import { runCatalog } from '../src/catalog-command.js';
 import { runFix } from '../src/fix.js';
+import { SendError, computerId, fetchRules, sendScan, serverUrl } from '../src/send.js';
+import { keepRules, openRules, rulesFromFile, savedRules, teamRulesPath } from '../src/team-rules.js';
 import { GuardError, answer, judge, setup } from '../src/guard.js';
 import { VERSION, cleanName, shortName, tilde } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
@@ -32,6 +33,7 @@ Usage:
   seesby report [scan.json...] [--for <name>] [--by <name>]
   seesby catalog [share <name> | use <name>] [--write]
   seesby guard [--policy <file>]
+  seesby send <address> [--name <name>]
   seesby rules
 
 Scans Antigravity, Claude Code, Claude Desktop, Codex, Cursor, Devin (Windsurf),
@@ -65,6 +67,11 @@ seesby check compares two commits of the repository you are in, and shows what
 the change gives to agents and the problems it adds. It uses git, ignores your
 own settings, and exits 2 on a high or critical problem. For pull requests.
 
+seesby send gives a scan of this computer, as "scan --json" shows it, to your company's
+Seesby Team server, with the key in SEESBY_KEY. When the server has rules of your
+company, scan, report and guard on this computer use them from then on. Nothing is
+sent to anyone else.
+
 Live check (off by default):
   --live               Ask each MCP server for its tools and report changes since
                        last time. Local servers run in a sandbox (Linux, needs
@@ -93,12 +100,13 @@ Options:
   --reason <text>      accept: why this is fine, for your own list
   --for, --by <name>   report: who it is for, and who made it
   --soc2               report: add a table for a SOC 2 audit
-  --policy <file>      scan, report, check, guard: your company's own rules
+  --policy <file>      scan, report, check, guard, send: your company's own rules
   --out <file>         report: where to write it (default: seesby-report.html)
   --agent <name>       catalog use: claude-code, cursor or vscode (repeatable)
   --about <text>       catalog share: what the server is for
   --catalog <file>     catalog: another file than .github/seesby-catalog.json
   --write              fix, catalog: make the changes instead of only showing them
+  --name <name>        send: what to call this computer (default: its own name)
   --undo               accept: show this warning again
   --no-color           Plain output
   --version            Print the version
@@ -124,7 +132,7 @@ function parseArgs(argv) {
     else if (a === '--no-save') o.noSave = true;
     else if (a === '--fail-on') o.failOn = argv[++i];
     else if (a === '--base') o.base = argv[++i];
-    else if (['--for', '--by', '--out'].includes(a)) {
+    else if (['--for', '--by', '--out', '--name'].includes(a)) {
       o[a.slice(2)] = argv[++i];
       if (!o[a.slice(2)]) throw new Error(`${a} needs a value`);
     } else if (a === '--policy') {
@@ -143,7 +151,7 @@ function parseArgs(argv) {
       if (!o.reason) throw new Error('--reason needs a text');
     } else if (a === '--no-color') o.noColor = true;
     else if (!a.startsWith('-') && !o.cmd) o.cmd = a;
-    else if (!a.startsWith('-') && ['approve', 'accept', 'fix', 'report', 'catalog'].includes(o.cmd)) o.names.push(a);
+    else if (!a.startsWith('-') && ['approve', 'accept', 'fix', 'report', 'catalog', 'send'].includes(o.cmd)) o.names.push(a);
     else throw new Error(`Unknown option: ${a}`);
   }
   if (o.sarif && o.json) throw new Error('Use --sarif or --json, not both');
@@ -152,7 +160,8 @@ function parseArgs(argv) {
   if ((o.agents.length || o.about || o.catalog) && o.cmd !== 'catalog') throw new Error('--agent, --about and --catalog only work with catalog');
   if ((o.undo || o.reason) && o.cmd !== 'accept') throw new Error('--undo and --reason only work with accept');
   if ((o.for || o.by || o.out) && o.cmd !== 'report') throw new Error('--for, --by and --out only work with report');
-  if (o.policy && !['scan', 'report', 'check', 'guard'].includes(o.cmd)) throw new Error('--policy only works with scan, report, check and guard');
+  if (o.policy && !['scan', 'report', 'check', 'guard', 'send'].includes(o.cmd)) throw new Error('--policy only works with scan, report, check, guard and send');
+  if (o.name && o.cmd !== 'send') throw new Error('--name only works with send');
   if (o.soc2 && o.cmd !== 'report') throw new Error('--soc2 only works with report');
   if (o.policy && o.cmd === 'report' && o.names.length) throw new Error('--policy works on a new scan. For saved scans, give it to: seesby scan --json');
   if (o.advisories && !['scan', 'report'].includes(o.cmd)) throw new Error('--advisories only works with scan and report');
@@ -210,17 +219,8 @@ function runAccept({ names: [id, ...names], undo, reason }) {
   return 0;
 }
 
-function policyFrom(file) {
-  if (!file) return undefined;
-  let text;
-  try {
-    text = fs.readFileSync(file, 'utf8');
-  } catch {
-    throw new PolicyError(`Cannot read ${cleanName(file, 400)}.`);
-  }
-  const list = path.join(path.dirname(file), path.basename(CATALOG_FILE));
-  return readPolicy(text, file, () => (fs.existsSync(list) ? fs.readFileSync(list, 'utf8') : null));
-}
+/** The rules named with --policy, or those this computer got from its team server. */
+const policyFrom = (file) => (file ? rulesFromFile(file) : savedRules(os.homedir()))?.rules;
 
 /** Answers Claude Code, or in a terminal shows how to turn it on. Exit code 2 blocks the tool. */
 function runGuard(o) {
@@ -274,10 +274,46 @@ async function runReport(o) {
   }
 }
 
+/** Damaged rules are replaced by what the server gives, so they count as none here. */
+function attemptRules(home) {
+  try {
+    return savedRules(home);
+  } catch {
+    return null;
+  }
+}
+
+async function runSend(o) {
+  const say = (s) => process.stdout.write(s + '\n');
+  if (o.names.length !== 1) {
+    say(`Name the server, such as: SEESBY_KEY=... ${COMMAND} send https://seesby.example.com`);
+    return 1;
+  }
+  const url = serverUrl(o.names[0]);
+  const key = process.env.SEESBY_KEY?.trim();
+  if (!key || /\s/.test(key)) {
+    say('Put the sending key in SEESBY_KEY. The server showed it when it first started.');
+    return 1;
+  }
+  const home = os.homedir();
+  const given = await fetchRules({ url, key });
+  if (given) openRules(given, `The rules from ${url.host}`); // a mistake in them must not replace good ones
+  const had = fs.existsSync(teamRulesPath(home)) ? attemptRules(home) : null;
+  keepRules(home, given, url.host);
+  const now = savedRules(home);
+  if (now?.id !== had?.id) say(now ? `Got your company's rules from ${url.host}. scan, report and guard on this computer use them from now on.` : `${url.host} has no rules any more, so the ones it gave were removed.`);
+  const used = o.policy ? rulesFromFile(o.policy) : now;
+  const result = scan({ projects: o.projects, allProjects: !o.onlyCwd, saveState: false, policy: used?.rules });
+  const name = o.name ?? os.hostname();
+  await sendScan({ url, key, name, id: computerId(path.join(home, '.seesby', 'computer.json')), rules: used?.id, scan: JSON.parse(toJson(result)) });
+  say(`Sent the scan of "${cleanName(name, 100)}" to ${url.host}: ${result.items.length} things agents can load, ${result.findings.length} findings. To read what is sent: ${COMMAND} scan --json --no-save`);
+  return 0;
+}
+
 function runCheck(o) {
   const failOn = o.failOn ?? 'high';
   try {
-    const r = check({ base: o.base, policy: policyFrom(o.policy) });
+    const r = check({ base: o.base, policy: o.policy ? policyFrom(o.policy) : undefined }); // else the repository's own
     const color = !o.noColor && process.stdout.isTTY && !process.env.NO_COLOR;
     process.stdout.write((o.sarif ? checkSarif(r, { minSeverity: o.min }) : o.json ? checkJson(r, failOn) : checkText(r, { failOn, color, minSeverity: o.min, width: Math.min(110, Math.max(60, process.stdout.columns || 100)) })) + '\n');
     return blocking(r, failOn).length ? 2 : 0;
@@ -315,6 +351,7 @@ async function main() {
   if (o.cmd === 'report') return runReport(o);
   if (o.cmd === 'check') return runCheck(o);
   if (o.cmd === 'guard') return runGuard(o);
+  if (o.cmd === 'send') return runSend(o);
   if (o.cmd !== 'scan') {
     process.stderr.write(`Unknown command: ${o.cmd}\n\n${HELP}`);
     return 1;
@@ -339,7 +376,8 @@ async function main() {
 try {
   process.exitCode = await main();
 } catch (e) {
-  if (!(e instanceof StateError || e instanceof PolicyError)) throw e;
+  // A file that cannot be read or written says so itself.
+  if (![StateError, PolicyError, SendError].some((k) => e instanceof k) && !(e.code && e.syscall)) throw e;
   process.stderr.write(e.message + '\n');
   process.exitCode = 1;
 }

@@ -6,6 +6,8 @@ import { addPluginContents } from './plugin.js';
 
 const CLIENT = 'claude-code';
 const HOPS = 4; // how deep Claude Code follows @path links
+// Settings other than hooks that make Claude Code run a command.
+const COMMANDS = ['apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'gcpAuthRefresh', 'otelHeadersHelper', 'statusLine', 'subagentStatusLine', 'fileSuggestion', 'policyHelper'];
 const FILES = ['CLAUDE.md', 'CLAUDE.local.md'];
 
 /** Project folders Claude Code knows about, from ~/.claude.json. */
@@ -97,7 +99,12 @@ function addSettings(out, file, scope, project) {
     return;
   }
   out.settings.push({ client: CLIENT, scope, project, source: file, data });
-  out.items.push(...hookItems(data.hooks, { client: CLIENT, scope, project, source: file, home: out.home }));
+  const ctx = { client: CLIENT, scope, project, source: file, home: out.home };
+  out.items.push(...hookItems(data.hooks, ctx));
+  for (const key of COMMANDS) {
+    const command = typeof data[key] === 'string' ? data[key] : data[key]?.command ?? data[key]?.path;
+    if (typeof command === 'string' && command.trim()) out.items.push(...hookItems({ [key]: [{ command }] }, ctx).map((i) => ({ ...i, track: 'command-settings' })));
+  }
 }
 
 function addDirs(out, base, scope, project) {

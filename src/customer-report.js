@@ -10,7 +10,7 @@ export const MARK = '<!-- seesby report -->';
 export const OLD_MARK = '<!-- strayload report -->'; // the name until 0.8.0
 
 // The logo, drawn into the page so that the page loads nothing.
-const LOGO = '<svg viewBox="0 0 150 160" aria-hidden="true"><path fill-rule="evenodd" d="M19 5.8Q20.4 5 21.8 6.2L52.6 41.6H83.2V43.2L61.6 83.6V84.3H72.7L64.8 122.2L19 95Q11 90.2 4.6 84.6V82.6L16.1 63.8ZM23.2 66.8L58.1 90.6Q40 96 34.5 89Q27.5 81 23.2 66.8ZM130.6 5.8Q129.2 5 127.8 6.2L92.8 44.6L81.4 70.6V71.3H91.6L73.4 125V126.2H74.6L130.6 95Q138.6 90.2 145 84.6V82.6L133.5 63.8ZM126.4 66.8L91 90.6Q109.6 96 115.1 89Q122.1 81 126.4 66.8ZM17.2 101.6L54.4 125.2L39.6 132.1H38.4L17 102.6ZM132.4 101.6L93.4 125.2L110 132.1H111.2L132.6 102.6ZM63.2 134.4H84.8Q87 134.8 86 137.2L75.7 153.8Q74 155.4 72.1 153.8L62 137.2Q61 134.8 63.2 134.4Z"/></svg>';
+export const LOGO = '<svg viewBox="0 0 150 160" aria-hidden="true"><path fill-rule="evenodd" d="M19 5.8Q20.4 5 21.8 6.2L52.6 41.6H83.2V43.2L61.6 83.6V84.3H72.7L64.8 122.2L19 95Q11 90.2 4.6 84.6V82.6L16.1 63.8ZM23.2 66.8L58.1 90.6Q40 96 34.5 89Q27.5 81 23.2 66.8ZM130.6 5.8Q129.2 5 127.8 6.2L92.8 44.6L81.4 70.6V71.3H91.6L73.4 125V126.2H74.6L130.6 95Q138.6 90.2 145 84.6V82.6L133.5 63.8ZM126.4 66.8L91 90.6Q109.6 96 115.1 89Q122.1 81 126.4 66.8ZM17.2 101.6L54.4 125.2L39.6 132.1H38.4L17 102.6ZM132.4 101.6L93.4 125.2L110 132.1H111.2L132.6 102.6ZM63.2 134.4H84.8Q87 134.8 86 137.2L75.7 153.8Q74 155.4 72.1 153.8L62 137.2Q61 134.8 63.2 134.4Z"/></svg>';
 
 // What can go wrong, for a reader who does not know these tools.
 const WHY = {
@@ -32,9 +32,12 @@ const WHY = {
   SL016: 'Commands in the sandbox run without asking, and this one leaves a wide way out.',
   SL017: 'Any web page can hold instructions for the agent, and an address can carry data out.',
   SL018: 'A session can be switched to run every tool without a person agreeing first.',
+  SL019: 'Every program the agent starts can first run code from the place this names.',
   SL020: 'It runs by itself while the agent works, so someone should know what it does.',
   SL021: 'Whoever controls that address decides what runs here, each time the hook starts.',
   SL022: 'The script runs by itself while the agent works.',
+  SL023: 'Opening the folder in the editor can be enough to run it.',
+  SL024: 'People who trust the folder are not asked about these servers.',
   SL030: 'A tool that was fine when it was approved may do something else now.',
   SL031: 'Nobody has confirmed that this tool belongs here.',
   SL032: 'A tool that was approved is gone.',
@@ -66,7 +69,7 @@ const OWASP = {
 const SOC2 = {
   'CC6.1': ['Access is limited to those who need it', ['SL001', 'SL002', 'SL003', 'SL005', 'SL006', 'SL009', 'SL012', 'SL014', 'SL016', 'SL018']],
   'CC6.7': ['Data is protected when it moves or leaves', ['SL007', 'SL008', 'SL011', 'SL017', 'SL070']],
-  'CC6.8': ['Unauthorized or malicious software is prevented or found', ['SL004', 'SL010', 'SL013', 'SL015', 'SL021', 'SL022', 'SL040', 'SL041', 'SL042', 'SL063', 'SL064', 'SL080', 'SL084', 'SL090', 'SL091']],
+  'CC6.8': ['Unauthorized or malicious software is prevented or found', ['SL004', 'SL010', 'SL013', 'SL015', 'SL019', 'SL021', 'SL022', 'SL023', 'SL024', 'SL040', 'SL041', 'SL042', 'SL063', 'SL064', 'SL080', 'SL084', 'SL090', 'SL091']],
   'CC7.1': ['New weaknesses and changed settings are noticed', ['SL030', 'SL031', 'SL033', 'SL050', 'SL060', 'SL061', 'SL081', 'SL082']],
   'CC8.1': ['Changes are approved before they are used', ['SL030', 'SL031', 'SL033', 'SL060', 'SL061']],
 };
@@ -97,7 +100,7 @@ export function readScan(text, name) {
   const short = (s) => (home ? s.split(home + '/').join('~/').split(home + '\\').join('~\\') : s);
   const read = (f) => {
     // Leaving a problem out without a word would be worse than stopping.
-    if (!Object.hasOwn(RULES, f.rule)) throw new ReportError(`${name} has a finding this version does not know (${cleanName(f.rule)}). Update Seesby.`);
+    if (typeof f.rule !== 'string' || !Object.hasOwn(RULES, f.rule)) throw new ReportError(`${name} has a finding this version does not know (${cleanName(f.rule)}). Update Seesby.`);
     return {
       ...finding(f.rule, { client: str(f.client) ?? '', source: str(f.source) && short(f.source) }, short(str(f.detail) ?? '')),
       item: str(f.item), computer: name, reason: str(f.reason), acceptedOn: str(f.acceptedOn),
@@ -127,12 +130,14 @@ export function computerNames(files) {
   });
 }
 
-const esc = (s, max = 600) => cleanName(s ?? '', max).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const client = (c) => CLIENTS[c] ?? c;
+export const esc = (s, max = 600) => cleanName(s ?? '', max).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const client = (c) => (Object.hasOwn(CLIENTS, c) ? CLIENTS[c] : c);
 /** Folders named after a long ID say nothing to a reader. */
 const shortPath = (p) => p.replace(/(?<=[\\/])[0-9a-f]{8}[0-9a-f_-]{16,}(?=[\\/])/gi, '…');
-const itemName = (f) => (f.item ? shortName(f.item.slice(f.item.indexOf(':') + 1)) : null);
+export const itemName = (f) => (f.item ? shortName(f.item.slice(f.item.indexOf(':') + 1)) : null);
+
+export const table = (head, rows) => `<div class="wide"><table><thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.join('')}</tr>`).join('')}</tbody></table></div>`;
 
 /** The page. scans: from readScan. forWhom and by are optional names for the top. */
 export function reportHtml(scans, { forWhom, by, soc2 } = {}) {
@@ -167,16 +172,19 @@ export function reportHtml(scans, { forWhom, by, soc2 } = {}) {
 </article>`;
 
   const apps = [...new Map(items.map((i) => [`${i.computer}\0${i.client}`, i])).values()].sort((a, b) => a.computer.localeCompare(b.computer) || client(a.client).localeCompare(client(b.client)));
-  const table = (head, rows) => `<div class="wide"><table><thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.join('')}</tr>`).join('')}</tbody></table></div>`;
+  const have = new Map();
+  const cell = (i, k) => `${i.computer}\0${i.client}\0${k}`;
+  for (const i of items) have.set(cell(i, i.kind), (have.get(cell(i, i.kind)) ?? 0) + 1);
   const inventory = table([...(many ? ['Computer'] : []), 'Agent', ...kinds.map((k) => plural(k, 2).replace(/^./, (c) => c.toUpperCase()))],
-    apps.map((a) => [...(many ? [`<td>${esc(a.computer, 100)}</td>`] : []), `<td>${esc(client(a.client), 60)}</td>`, ...kinds.map((k) => `<td class="n">${items.filter((i) => i.computer === a.computer && i.client === a.client && i.kind === k).length}</td>`)]));
+    apps.map((a) => [...(many ? [`<td>${esc(a.computer, 100)}</td>`] : []), `<td>${esc(client(a.client), 60)}</td>`, ...kinds.map((k) => `<td class="n">${have.get(cell(a, k)) ?? 0}</td>`)]));
   const servers = new Map();
   for (const i of items.filter((x) => x.kind === 'mcp-server')) {
     const key = JSON.stringify([i.name, i.client, i.runs]);
-    servers.set(key, { ...i, on: [...(servers.get(key)?.on ?? []), i.computer] });
+    if (!servers.has(key)) servers.set(key, { ...i, on: new Set() });
+    servers.get(key).on.add(i.computer);
   }
   const serverTable = table(['MCP server', 'Agent', 'Runs or connects to', ...(many ? ['Computers'] : [])],
-    [...servers.values()].sort((a, b) => a.name.localeCompare(b.name)).map((i) => [`<td><b>${esc(shortName(i.name), 200)}</b></td>`, `<td>${esc(client(i.client), 60)}</td>`, `<td><code>${esc(i.runs, 300)}</code></td>`, ...(many ? [`<td>${esc([...new Set(i.on)].join(', '), 400)}</td>`] : [])]));
+    [...servers.values()].sort((a, b) => a.name.localeCompare(b.name)).map((i) => [`<td><b>${esc(shortName(i.name), 200)}</b></td>`, `<td>${esc(client(i.client), 60)}</td>`, `<td><code>${esc(i.runs, 300)}</code></td>`, ...(many ? [`<td>${esc([...i.on].join(', '), 400)}</td>`] : [])]));
   const areas = Object.keys(OWASP).map((id) => [id, main.filter((g) => g.owasp === id).reduce((n, g) => n + g.list.length, 0)]);
 
   const todo = main.filter((g) => level(g) <= SEVERITIES.indexOf('medium')).slice(0, 5);
@@ -231,7 +239,7 @@ ${soc2 ? `<section class="own"><h2>For a SOC 2 audit</h2><p>Which Trust Services
 `;
 }
 
-const CSS = `
+export const CSS = `
 :root{--ink:#101114;--soft:#5a5f6a;--line:#d9dce2;--blue:#1d3bff;--red:#b3141d}
 *{box-sizing:border-box}
 body{margin:0 auto;padding:56px 32px 72px;max-width:860px;font:16px/1.55 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--ink);background:#fff}

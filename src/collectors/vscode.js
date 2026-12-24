@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readJson, isDir, listDir, exists, coversHome } from '../util.js';
 import { mcpServerItems, skillItem, markdownItems, instructionItems, hookItems, makeItem } from '../inventory.js';
+import { taskItems } from './tasks.js';
 import { hookMap, addPlugin as addCopilotPlugin } from './copilot.js';
 
 const CLIENT = 'vscode';
@@ -111,6 +112,7 @@ export function collectVscode({ home, projects, folders, platform, env, allProje
       addServers(out, path.join(at, 'mcp.json'), user, tag);
       const cfg = addSettings(out, path.join(at, 'settings.json'), user, tag);
       everywhere.push(...locations(cfg));
+      addTasks(out, path.join(at, 'tasks.json'), user, tag);
       for (const [kind, ext] of [['command', PROMPT], ['instructions', INSTRUCTIONS], ['subagent', AGENT]]) {
         out.items.push(...inFolder(path.join(at, 'prompts'), kind, user, `${tag}${kind === 'instructions' ? 'prompts/' : ''}`, ext));
       }
@@ -125,7 +127,10 @@ export function collectVscode({ home, projects, folders, platform, env, allProje
     addExtensions(out, path.join(home, dot, 'extensions'), user, prefix);
     for (const file of allProjects === false ? [] : opened(app, { home, platform, env }).files) {
       const cfg = load(out, file, { ...user, scope: 'project', project: path.dirname(file) });
-      if (cfg) everywhere.push(...readSettings(out, object(cfg.settings), file, { ...user, scope: 'project', project: path.dirname(file) }));
+      if (!cfg) continue;
+      const ctx = { ...user, scope: 'project', project: path.dirname(file) };
+      everywhere.push(...readSettings(out, object(cfg.settings), file, ctx));
+      out.items.push(...taskItems(cfg.tasks, { ...ctx, source: file, home }));
     }
   }
   const personal = everywhere.filter((l) => /^~[\\/]/.test(l.at) || path.isAbsolute(l.at));
@@ -136,6 +141,7 @@ export function collectVscode({ home, projects, folders, platform, env, allProje
     const ctx = { client: CLIENT, scope: 'project', project: proj };
     addServers(out, path.join(proj, '.vscode', 'mcp.json'), ctx);
     const cfg = addSettings(out, path.join(proj, '.vscode', 'settings.json'), ctx);
+    addTasks(out, path.join(proj, '.vscode', 'tasks.json'), ctx);
     out.items.push(...inFolder(path.join(proj, '.github', 'prompts'), 'command', ctx, '', PROMPT));
     for (const p of nearby) {
       const root = path.resolve(proj, p);
@@ -148,7 +154,7 @@ export function collectVscode({ home, projects, folders, platform, env, allProje
   }
   // Before 0.3.0 only the servers of VS Code itself and of projects were known. See drift.js.
   const known = path.join(dataDir('Code', { home, platform, env }), 'User', 'mcp.json');
-  for (const it of out.items) if (it.source !== known && it.source !== path.join(it.project ?? home, '.vscode', 'mcp.json')) it.track = 'vscode';
+  for (const it of out.items) if (!it.track && it.source !== known && it.source !== path.join(it.project ?? home, '.vscode', 'mcp.json')) it.track = 'vscode';
   return out;
 }
 
@@ -159,6 +165,11 @@ function load(out, file, ctx) {
   if (!cfg.__parseError) return object(cfg);
   out.unreadable.push({ ...ctx, source: file });
   return null;
+}
+
+function addTasks(out, file, ctx, prefix = '') {
+  const cfg = load(out, file, ctx);
+  if (cfg) out.items.push(...taskItems(cfg, { ...ctx, source: file, home: out.home }, prefix));
 }
 
 function addServers(out, file, ctx, prefix = '') {

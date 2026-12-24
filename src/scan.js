@@ -25,6 +25,7 @@ import { checkPackages } from './advisories.js';
 import { checkPolicy, withLevels } from './policy.js';
 
 const MAX_TRIES = 20;
+const NEWER = ['editor-tasks', 'command-settings']; // looked at only since these versions, in every project
 
 /** Seesby was called Strayload until 0.8.0. What a person approved then still counts, so its file stays in use. */
 export function defaultStatePath(home) {
@@ -146,7 +147,7 @@ function collect(opts) {
   const found = parts.flatMap((p) => p.items);
   const known = found.filter((i) => i.kind === 'plugin' && i.tree && i.details.installPath).map((i) => i.details.installPath);
   const items = dedupe(found).map((it) => withServerScripts(it, { home, known }));
-  for (const it of items) for (const [p, track] of via) if (it.project && within(it.project, p)) it.track = track;
+  for (const it of items) for (const [p, track] of via) if (it.project && within(it.project, p) && !NEWER.includes(it.track)) it.track = track;
   // Files in the folders above such a project came with it, unless another project already led there.
   const before = projects.filter((p) => !via.has(p));
   for (const it of items) {

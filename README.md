@@ -291,6 +291,22 @@ extra env setting is not. `seesby check` uses the list from before the pull requ
 new server has to be on the list first. With `--policy`, the list is
 `seesby-catalog.json` in the same folder as the rules.
 
+## Send scans to your team
+
+Seesby Team is a server that shows the scans of all your computers on one page. It is a
+separate product and not part of this repository. If your company runs one, each computer
+sends its scan with:
+
+```bash
+SEESBY_KEY=send_... npx seesby send https://seesby.example.com
+```
+
+A scan holds names, file paths, commands and warnings, with the keys it recognizes left out.
+To read one first: `seesby scan --json --no-save`. The address must start with https. When
+the server has [rules of your company](#your-companys-own-rules), `send` brings them, and
+`scan`, `report` and `guard` on this computer use them from then on. `--policy` takes their
+place.
+
 ## Options
 
 - `--verbose` lists every item and every place a problem was found
@@ -428,6 +444,7 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 ## Safety
 
 - Without `--live` or `--advisories` a scan only reads files: no servers started, no network requests.
+- `seesby send` is the only command that sends a scan anywhere, and only to the address you give it.
 - Only `fix --write` changes your settings, and only the lines it shows you. `scan`,
   `check` and plain `fix` never do.
 - `check` starts `git` to read the two commits into a temporary folder, which it

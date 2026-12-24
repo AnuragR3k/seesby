@@ -10,7 +10,7 @@ export function publicItem(it) {
   if (it.kind === 'mcp-server') {
     Object.assign(out, {
       transport: d.transport,
-      command: d.command,
+      command: d.command ? redact(d.command) : d.command,
       args: redactArgs(d.args ?? []),
       url: d.url ? safeUrl(d.url) : null,
       envKeys: Object.keys(d.env ?? {}),
@@ -33,7 +33,8 @@ function safeUrl(u) {
     url.username = '';
     url.password = '';
     for (const k of [...url.searchParams.keys()]) url.searchParams.set(k, '…');
-    return url.toString();
+    url.hash = '';
+    return redact(url.toString());
   } catch {
     return '[unparseable url]';
   }
@@ -153,7 +154,7 @@ export function toText(result, { color = false, minSeverity = 'low', verbose = f
       let what = '';
       if (it.kind === 'mcp-server') {
         const d = it.details;
-        what = d.url ? safeUrl(d.url) : [d.command, ...redactArgs(d.args ?? [])].filter(Boolean).join(' ');
+        what = d.url ? safeUrl(d.url) : [redact(d.command ?? ''), ...redactArgs(d.args ?? [])].filter(Boolean).join(' ');
         what += d.disabled ? ' (disabled)' : ` (${powerText(serverPowers(it))})`;
       }
       lines.push(`  ${clientName(it.client)}, ${it.scope}${folder}: ${plural(it.kind, 1)} ${bold(clean(shortName(it.name)))}${what ? '  ' + clean(what) : ''}`);

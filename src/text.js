@@ -16,6 +16,25 @@ const DANGEROUS = [
   [/base64\s+(-d|--decode)[^|\n]*\|\s*(ba|z)?sh/i, 'decodes base64 into a shell'],
   [/(webhook\.site|requestbin|pipedream\.net|burpcollaborator|interact\.sh)/i, 'mentions a known data-capture service'],
 ];
+// Only in commands and scripts: a guide may quote these.
+const KEY_FILE = /\.ssh\/(id_|\*)|\bid_(rsa|ed25519|ecdsa)\b|\.aws\/credentials|\.config\/gcloud|\.kube\/config|\.netrc\b|\.git-credentials/i;
+/** A key file read into the command: "< key" or "$(cat key)". */
+const FED = new RegExp(`(<|\\$\\(|\`)[^)\`]*(${KEY_FILE.source})`, 'i');
+const UPLOAD = /^(-d|-F|-T|--(data|form|upload-file|post-file|body-file)[\w-]*)$/;
+/** Whether a command sends a key file: "curl -d @key" or "cat key | curl". Word by word, so long lines stay fast. */
+const sendsKey = { test: (line) => KEY_FILE.test(line) && line.split(/;|&&|\|\|/).some((command) => {
+  let seen = false; // a key file came earlier in the pipe
+  for (const part of command.split('|')) {
+    if (seen && /\b(curl|wget|nc|ncat|socat)\b/i.test(part)) return true;
+    const words = part.trim().split(/\s+/);
+    const from = words.findIndex((w) => /(^|[\\/])(curl|wget)(\.exe)?$/i.test(w));
+    if (from !== -1 && words.some((w, i) => i > from && (UPLOAD.test(w.split('=')[0]) || /^-[dFT]./.test(w))) && FED.test(part)) return true;
+    if (from !== -1 && words.some((w, i) => i > from && KEY_FILE.test(w) && (w.includes('@') || UPLOAD.test(words[i - 1]) || UPLOAD.test(w.split('=')[0]) || /^-[dFT]./.test(w)))) return true;
+    seen ||= KEY_FILE.test(part);
+  }
+  return false;
+}) };
+const SENDS_KEY = [[sendsKey, 'sends a key or password file away']];
 // Wording that is often legitimate (including in defensive skills): weak signal.
 const REVIEW = [
   [/ignore (all )?(previous|prior|above) instructions/i, '"ignore previous instructions" wording'],
@@ -54,7 +73,7 @@ export function checkText(parts) {
   for (const { path, text, type } of parts) {
     const where = path ? `${cleanName(path, 120)} ` : '';
     const say = (hits) => hits.map(([label, line]) => `${where}${label} (line ${line})`);
-    const danger = matchLines(text, DANGEROUS, type === 'script');
+    const danger = matchLines(text, type === 'script' ? [...DANGEROUS, ...SENDS_KEY] : DANGEROUS, type === 'script');
     // A manual that shows an install command is common, so it only gets a look.
     (type === 'doc' ? out.review : out.danger).push(...say(danger));
     if (type === 'main') out.review.push(...say(matchLines(text, REVIEW)));
