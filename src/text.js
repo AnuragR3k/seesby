@@ -14,7 +14,7 @@ export const PIPE_TO_SHELL = new RegExp([
 const DANGEROUS = [
   [PIPE_TO_SHELL, 'pipes a download into an interpreter'],
   [/base64\s+(-d|--decode)[^|\n]*\|\s*(ba|z)?sh/i, 'decodes base64 into a shell'],
-  [/(webhook\.site|requestbin|pipedream\.net|burpcollaborator|interact\.sh)/i, 'mentions a known data-capture service'],
+  [/(\bwebhook\.site|\brequestbin|pipedream\.net|\bburpcollaborator|\binteract\.sh)\b/i, 'mentions a known data-capture service'],
 ];
 // Only in commands and scripts: a guide may quote these.
 const KEY_FILE = /\.ssh\/(id_|\*)|\bid_(rsa|ed25519|ecdsa)\b|\.aws\/credentials|\.config\/gcloud|\.kube\/config|\.netrc\b|\.git-credentials/i;

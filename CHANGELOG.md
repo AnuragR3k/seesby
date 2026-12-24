@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- New `seesby vet <package, command, GitHub address or folder>` checks something before you
+  install it: known malicious or unsafe versions, names that imitate a well-known package,
+  install scripts, risky or scrambled code, a new publisher, and what it gives your agents.
+  It reads the code in a temporary folder and never starts it. New rules SL101 to SL109.
 - `seesby catalog` keeps the MCP servers your team approved in one shared file. `share`
   offers one of yours without its keys, `use` adds one to a project for Claude Code, Cursor
   or VS Code. `"allowCatalog": true` in your company's rules allows exactly those servers.

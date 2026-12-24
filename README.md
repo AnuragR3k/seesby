@@ -55,6 +55,31 @@ places that nobody lists.
   [change a tool's description after you approve it](https://invariantlabs.ai/blog/mcp-security-notification-tool-poisoning-attacks),
   and the agent will follow the new text.
 
+## Check before you install
+
+```
+npx seesby vet @playwright/mcp
+npx seesby vet "uvx mcp-server-fetch"
+npx seesby vet github.com/owner/repo
+```
+
+`vet` looks at an npm or PyPI package, a GitHub repository or a folder before it gets on
+your computer. It downloads the code to a temporary folder, reads it and deletes it.
+Nothing is installed or started. It tells you:
+
+- if it is known to be malicious or has a known security hole (osv.dev)
+- if the name is almost the same as a well-known package
+- if it runs code as soon as it is installed, holds risky commands, or hides its code
+- if it is very new, hardly used, dropped by its makers, or published by somebody new
+- which skills, plugins, servers and hooks it gives your agents
+
+When nothing serious is found it shows the command that runs exactly the version it checked. It exits 2 on a
+high or critical problem, so a script can stop there. `--json` works too.
+
+It sends the name to npm, PyPI or GitHub, and package names to osv.dev, and nothing else.
+It does not check the other packages that a package needs, and it cannot look inside a
+server that runs on the internet. No warning is not a promise that something is safe.
+
 ## Approving changes
 
 The first scan is saved as your starting point. After that, anything new,
@@ -444,6 +469,8 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 ## Safety
 
 - Without `--live` or `--advisories` a scan only reads files: no servers started, no network requests.
+- `vet` downloads what you name and reads it in a temporary folder, which it deletes
+  afterwards. It never starts any of it.
 - `seesby send` is the only command that sends a scan anywhere, and only to the address you give it.
 - Only `fix --write` changes your settings, and only the lines it shows you. `scan`,
   `check` and plain `fix` never do.

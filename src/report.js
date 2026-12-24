@@ -83,7 +83,7 @@ export function groupByRule(findings) {
 const itemName = (f) => (f.item ? clean(shortName(f.item.slice(f.item.indexOf(':') + 1))) : null);
 
 /** Each group with its files and items: { lines, hidden: findings below minSeverity }. */
-export function findingLines(groups, { color, home: h = null, minSeverity = 'low', verbose, width }) {
+export function findingLines(groups, { color, home: h = null, minSeverity = 'low', verbose, width, place = (f) => `${clientName(f.client)}${f.source ? `: ${clean(tilde(f.source, h))}` : ''}` }) {
   const c = (sev, s) => (color ? COLOR[sev] + s + '\x1b[0m' : s);
   const bold = (s) => (color ? '\x1b[1m' + s + '\x1b[0m' : s);
   const lines = [];
@@ -95,8 +95,8 @@ export function findingLines(groups, { color, home: h = null, minSeverity = 'low
     const list = all ? g.list : g.list.slice(0, SHOWN);
     let file = null;
     for (const f of list) {
-      const at = `${clientName(f.client)}${f.source ? `: ${clean(tilde(f.source, h))}` : ''}`;
-      if (at !== file) lines.push(`      ${at}`);
+      const at = place(f);
+      if (at && at !== file) lines.push(`      ${at}`);
       file = at;
       say(clean(`${f.item ? `${itemName(f)}: ` : ''}${f.item ? f.detail.replace(/^Found: /, '') : f.detail}`), '        ');
     }

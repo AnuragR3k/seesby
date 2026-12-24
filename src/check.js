@@ -16,7 +16,7 @@ import { listDir } from './util.js';
 // A folder holding one of these can be opened as a project of its own.
 const MARKS = new Set(['.agent', '.agents', '_agent', '_agents', '.claude', '.codex', '.copilot', '.cursor', '.gemini', '.github', '.kiro', '.mcp.json', '.opencode', '.vscode', 'opencode.json', 'opencode.jsonc']);
 // Said already by the list of what is new.
-const LISTED = new Set(['SL015', 'SL020', 'SL030', 'SL031', 'SL032', 'SL033']);
+export const LISTED = new Set(['SL015', 'SL020', 'SL030', 'SL031', 'SL032', 'SL033']);
 
 export class CheckError extends Error {}
 
@@ -74,15 +74,17 @@ export function findBase(cwd, { base, event } = {}) {
   throw new CheckError('No main branch was found to compare with. Name one with --base.');
 }
 
-/** Folders of a commit that hold agent files, so each is scanned as a project. */
-function projectFolders(cwd, ref) {
+const projectFolders = (cwd, ref) => agentFolders(run(['ls-tree', '-r', '-z', '--name-only', '--full-tree', ref], { cwd }).split('\0'));
+
+/** Folders that hold agent files, so each is scanned as a project. files: paths with "/". */
+export function agentFolders(files) {
   const out = new Set();
-  for (const file of run(['ls-tree', '-r', '-z', '--name-only', '--full-tree', ref], { cwd }).split('\0')) {
+  for (const file of files) {
     const parts = file.split('/');
     const at = parts.findIndex((p) => MARKS.has(p));
     if (at > 0 && !parts.slice(0, at).includes('node_modules')) out.add(parts.slice(0, at).join('/'));
   }
-  return out;
+  return [...out];
 }
 
 const blob = (cwd, ref, file = POLICY_FILE) => attempt(['rev-parse', '--verify', '--quiet', `${ref}:${file}`], { cwd });

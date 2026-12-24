@@ -15,6 +15,10 @@ import { runCatalog } from '../src/catalog-command.js';
 import { runFix } from '../src/fix.js';
 import { SendError, computerId, fetchRules, sendScan, serverUrl } from '../src/send.js';
 import { keepRules, openRules, rulesFromFile, savedRules, teamRulesPath } from '../src/team-rules.js';
+import { vet } from '../src/vet.js';
+import { VetError } from '../src/registry.js';
+import { UnpackError } from '../src/unpack.js';
+import { vetBlocks, vetJson, vetText } from '../src/vet-report.js';
 import { GuardError, answer, judge, setup } from '../src/guard.js';
 import { VERSION, cleanName, shortName, tilde } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
@@ -26,6 +30,7 @@ const HELP = `seesby — see every tool your AI coding agents can load
 
 Usage:
   seesby scan [options]
+  seesby vet <package, command, GitHub address or folder>
   seesby approve [name...]
   seesby accept [<rule> [name...]]
   seesby fix [<rule> [name...]] [--write]
@@ -42,6 +47,11 @@ By default it only reads files: no servers started, nothing sent.
 
 Anything new, changed or removed is reported on every scan until you approve it.
 seesby approve accepts what the last scan showed, or only the items you name.
+
+seesby vet checks something before you install it, such as: vet @playwright/mcp, vet
+"uvx mcp-server-fetch" or vet github.com/owner/repo. It downloads the code to a temporary
+folder, reads it and deletes it. Nothing is installed or started. Only the name is sent,
+to npm, PyPI or GitHub and to osv.dev. Exits 2 on a high or critical problem.
 
 seesby accept hides a warning you have read, such as: accept SL010 my-server.
 It comes back when what it is about changes. Without a rule it lists what you
@@ -94,13 +104,13 @@ Options:
   --project <dir>      Also scan this project folder (repeatable)
   --only-cwd           Scan only the current folder, not every project the agents remember
   --no-save            Do not save this scan
-  --fail-on <severity> Exit 2 if any finding is at or above this severity (check: also
-                       "never", default: high)
+  --fail-on <severity> Exit 2 if any finding is at or above this severity (check, vet:
+                       also "never", default: high)
   --base <commit>      check: compare with this commit or branch (default: main branch)
   --reason <text>      accept: why this is fine, for your own list
   --for, --by <name>   report: who it is for, and who made it
   --soc2               report: add a table for a SOC 2 audit
-  --policy <file>      scan, report, check, guard, send: your company's own rules
+  --policy <file>      scan, report, check, guard, send, vet: your company's own rules
   --out <file>         report: where to write it (default: seesby-report.html)
   --agent <name>       catalog use: claude-code, cursor or vscode (repeatable)
   --about <text>       catalog share: what the server is for
@@ -117,7 +127,9 @@ function parseArgs(argv) {
   const o = { cmd: null, names: [], projects: [], agents: [], min: 'low' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '-h' || a === '--help') o.help = true;
+    // "vet npx -y some-mcp --port 1": all of it is the command to check.
+    if (o.cmd === 'vet' && o.names.length && !/\s/.test(o.names[0]) && /^(npx|bunx|pnpx|npm|pnpm|yarn|bun|uvx|uv|pipx)$/.test(o.names[0])) o.names.push(a);
+    else if (a === '-h' || a === '--help') o.help = true;
     else if (a === '--version') o.version = true;
     else if (a === '--live') o.live = true;
     else if (a === '--live-net') o.live = o.liveNet = true;
@@ -151,7 +163,7 @@ function parseArgs(argv) {
       if (!o.reason) throw new Error('--reason needs a text');
     } else if (a === '--no-color') o.noColor = true;
     else if (!a.startsWith('-') && !o.cmd) o.cmd = a;
-    else if (!a.startsWith('-') && ['approve', 'accept', 'fix', 'report', 'catalog', 'send'].includes(o.cmd)) o.names.push(a);
+    else if (!a.startsWith('-') && ['approve', 'accept', 'fix', 'report', 'catalog', 'send', 'vet'].includes(o.cmd)) o.names.push(a);
     else throw new Error(`Unknown option: ${a}`);
   }
   if (o.sarif && o.json) throw new Error('Use --sarif or --json, not both');
@@ -160,14 +172,14 @@ function parseArgs(argv) {
   if ((o.agents.length || o.about || o.catalog) && o.cmd !== 'catalog') throw new Error('--agent, --about and --catalog only work with catalog');
   if ((o.undo || o.reason) && o.cmd !== 'accept') throw new Error('--undo and --reason only work with accept');
   if ((o.for || o.by || o.out) && o.cmd !== 'report') throw new Error('--for, --by and --out only work with report');
-  if (o.policy && !['scan', 'report', 'check', 'guard', 'send'].includes(o.cmd)) throw new Error('--policy only works with scan, report, check, guard and send');
+  if (o.policy && !['scan', 'report', 'check', 'guard', 'send', 'vet'].includes(o.cmd)) throw new Error('--policy only works with scan, report, check, guard, send and vet');
   if (o.name && o.cmd !== 'send') throw new Error('--name only works with send');
   if (o.soc2 && o.cmd !== 'report') throw new Error('--soc2 only works with report');
   if (o.policy && o.cmd === 'report' && o.names.length) throw new Error('--policy works on a new scan. For saved scans, give it to: seesby scan --json');
   if (o.advisories && !['scan', 'report'].includes(o.cmd)) throw new Error('--advisories only works with scan and report');
   if (o.undo && !o.names.length) throw new Error('--undo needs a rule, such as: accept --undo SL010 my-server');
   for (const k of ['min', 'failOn']) {
-    if (k === 'failOn' && o[k] === 'never' && o.cmd === 'check') continue;
+    if (k === 'failOn' && o[k] === 'never' && ['check', 'vet'].includes(o.cmd)) continue;
     if (o[k] && !SEVERITIES.includes(o[k])) throw new Error(`--${k === 'min' ? 'min' : 'fail-on'} must be one of ${SEVERITIES.join(', ')}`);
   }
   return o;
@@ -324,6 +336,16 @@ function runCheck(o) {
   }
 }
 
+async function runVet(o) {
+  const r = await vet(o.names, {
+    policy: policyFrom(o.policy),
+    onAsk: (name, who) => process.stderr.write(`Asking ${who.join(' and ')} about ${cleanName(name, 200)}\n`),
+  });
+  const color = !o.noColor && process.stdout.isTTY && !process.env.NO_COLOR;
+  process.stdout.write((o.json ? vetJson(r, o.failOn) : vetText(r, { color, minSeverity: o.min, width: Math.min(110, Math.max(60, process.stdout.columns || 100)) })) + '\n');
+  return vetBlocks(r, o.failOn) ? 2 : 0;
+}
+
 async function main() {
   let o;
   try {
@@ -352,6 +374,7 @@ async function main() {
   if (o.cmd === 'check') return runCheck(o);
   if (o.cmd === 'guard') return runGuard(o);
   if (o.cmd === 'send') return runSend(o);
+  if (o.cmd === 'vet') return runVet(o);
   if (o.cmd !== 'scan') {
     process.stderr.write(`Unknown command: ${o.cmd}\n\n${HELP}`);
     return 1;
@@ -377,7 +400,7 @@ try {
   process.exitCode = await main();
 } catch (e) {
   // A file that cannot be read or written says so itself.
-  if (![StateError, PolicyError, SendError].some((k) => e instanceof k) && !(e.code && e.syscall)) throw e;
+  if (![StateError, PolicyError, SendError, VetError, UnpackError].some((k) => e instanceof k) && !(e.code && e.syscall)) throw e;
   process.stderr.write(e.message + '\n');
   process.exitCode = 1;
 }

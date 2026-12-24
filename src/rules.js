@@ -53,6 +53,15 @@ export const RULES = {
   SL084: { severity: 'medium', owasp: 'ASI04', title: 'Some versions of this package were malicious' },
   SL090: { severity: 'high', owasp: 'ASI04', title: 'MCP server is not on your company\'s list' },
   SL091: { severity: 'high', owasp: 'ASI04', title: 'MCP server is blocked by your company' },
+  SL101: { severity: 'medium', owasp: 'ASI04', title: 'Package is very new' },
+  SL102: { severity: 'low', owasp: 'ASI04', title: 'This version came out in the last few days' },
+  SL103: { severity: 'low', owasp: 'ASI04', title: 'Hardly anyone uses this package' },
+  SL104: { severity: 'medium', owasp: 'ASI04', title: 'Its makers say not to use it any more' },
+  SL105: { severity: 'high', owasp: 'ASI04', title: 'Name is almost the same as a well-known package' },
+  SL106: { severity: 'medium', owasp: 'ASI04', title: 'Published in a different way than before' },
+  SL107: { severity: 'medium', owasp: 'ASI05', title: 'Runs code as soon as it is installed' },
+  SL108: { severity: 'medium', owasp: 'ASI05', title: 'Code is scrambled so that people cannot read it' },
+  SL109: { severity: 'medium', owasp: 'ASI05', title: 'Its code holds a command that downloads and runs a script' },
 };
 
 const FIXES = {
@@ -101,6 +110,15 @@ const FIXES = {
   SL084: 'Pin a version that is not on the list. Without a fixed version Seesby cannot tell which one ran here.',
   SL090: 'Turn it off, or ask the people who keep the list to add it.',
   SL091: 'Remove this server.',
+  SL101: 'Check who made it, and that the project it links to is real. Most bad packages are found within weeks.',
+  SL102: 'Wait a few days, or use the older version. A stolen account is usually noticed within days.',
+  SL103: 'Few people would have noticed a problem. Read its code, or find one that more people use.',
+  SL104: 'Use what they suggest instead.',
+  SL105: 'Check that you typed the name you meant. Copy it from the project\'s own page.',
+  SL106: 'Look on the project\'s own page for this version. If it is not mentioned there, a stolen account may have published it.',
+  SL107: 'Read that script first. With npm you can add --ignore-scripts to skip it, if the package still works without it.',
+  SL108: 'Honest packages rarely hide their code. Do not install it unless you trust who made it.',
+  SL109: 'Read that line. It may be a help text, or it may really run.',
   SL050: 'Fix the syntax error, then scan again. Tools declared in this file are missing from the report.',
 };
 
