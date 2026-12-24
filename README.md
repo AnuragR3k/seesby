@@ -56,6 +56,29 @@ places that nobody lists.
   [change a tool's description after you approve it](https://invariantlabs.ai/blog/mcp-security-notification-tool-poisoning-attacks),
   and the agent will follow the new text.
 
+## Starting from zero
+
+New to coding agents, or on a new computer? See a safe starter setup, then add it:
+
+```bash
+npx seesby setup
+npx seesby setup --write
+```
+
+| Agent | What it adds |
+| --- | --- |
+| Claude Code | Keeps it out of your SSH keys, cloud keys and saved passwords. Asks before it opens a `.env` file. Turns off the mode that skips every question |
+| Codex | Commands it runs do not get variables with KEY, SECRET or TOKEN in their name |
+| Gemini CLI | Asks before it trusts a folder. Turns off the mode that skips every question. Hides variables that look like passwords from commands |
+
+It sets up the agents you have. For one you have not started yet, add `--agent claude-code`,
+`codex` or `gemini`. It only makes an agent stricter. What you set yourself stays, and an old
+file is copied to `~/.seesby/backups` first, with the command to put it back.
+
+These are the agents' own settings, so they are as strong as the agent makes them. A script
+that an agent writes and runs can still open your files. If a command needs a token from your
+environment, set it for that command, or take the setting out again.
+
 ## Check before you install
 
 ```

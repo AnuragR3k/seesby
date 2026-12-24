@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `seesby setup` shows safe settings for someone who starts from zero, for Claude Code, Codex
+  and Gemini CLI, and adds them with `--write`. It only makes an agent stricter.
 - Every scan and report now has a grade from A to F, with what to fix for the next one. A
   report about several computers grades each of them. It is in `--json` as `grade`.
 - `seesby guard` now also looks at commands and files, not only MCP servers. It stops reading

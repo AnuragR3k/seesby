@@ -110,6 +110,19 @@ export function writeNew(file, bytes, { mode = 0o600, owner } = {}) {
   }
 }
 
+/** Makes a new file and its folder. A link inside root must not lead it out of there. */
+export function makeFile(file, text, { root, mode }) {
+  const dir = path.dirname(file);
+  let known = dir;
+  while (!fs.lstatSync(known, { throwIfNoEntry: false })) known = path.dirname(known);
+  if (!fs.existsSync(known)) throw new EditError('its folder is a broken link');
+  const real = fs.realpathSync(known);
+  const top = fs.realpathSync(root);
+  if ((dir === root || inside(root, dir)) && real !== top && !inside(top, real)) throw new EditError(`its folder is a link to a place outside the ${root === os.homedir() ? 'home folder' : 'project'}`);
+  fs.mkdirSync(dir, { recursive: true });
+  writeNew(file, text, { mode });
+}
+
 /** A new folder for the backups of one run, next to the saved scan. */
 export function backupFolder(home, now = new Date()) {
   const dir = path.join(path.dirname(defaultStatePath(home)), 'backups');

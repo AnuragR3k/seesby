@@ -13,6 +13,7 @@ import { toJson, toText } from '../src/report.js';
 import { checkSarif, scanSarif } from '../src/sarif.js';
 import { runCatalog } from '../src/catalog-command.js';
 import { runFix } from '../src/fix.js';
+import { SetupError, runSetup } from '../src/setup.js';
 import { SendError, computerId, fetchRules, sendScan, serverUrl } from '../src/send.js';
 import { keepRules, openRules, rulesFromFile, savedRules, teamRulesPath } from '../src/team-rules.js';
 import { vet } from '../src/vet.js';
@@ -31,6 +32,7 @@ const COMMAND = process.env.npm_command === 'exec' ? 'npx seesby' : 'seesby';
 const HELP = `seesby — see every tool your AI coding agents can load
 
 Usage:
+  seesby setup [--agent <name>] [--write]
   seesby scan [options]
   seesby vet <package, command, GitHub address or folder>
   seesby approve [name...]
@@ -49,6 +51,10 @@ By default it only reads files: no servers started, nothing sent.
 
 Anything new, changed or removed is reported on every scan until you approve it.
 seesby approve accepts what the last scan showed, or only the items you name.
+
+seesby setup is for a fresh start. It shows safe settings for Claude Code, Codex and
+Gemini CLI, such as keeping the agent out of your keys, and adds them with --write. It
+only makes an agent stricter, and leaves what you set yourself as it is.
 
 seesby vet checks something before you install it, such as: vet @playwright/mcp, vet
 "uvx mcp-server-fetch" or vet github.com/owner/repo. It downloads the code to a temporary
@@ -119,10 +125,11 @@ Options:
   --soc2               report: add a table for a SOC 2 audit
   --policy <file>      scan, report, check, guard, send, vet: your company's own rules
   --out <file>         report: where to write it (default: seesby-report.html)
-  --agent <name>       catalog use: claude-code, cursor or vscode (repeatable)
+  --agent <name>       setup: claude-code, codex or gemini (repeatable)
+                       catalog use: claude-code, cursor or vscode (repeatable)
   --about <text>       catalog share: what the server is for
   --catalog <file>     catalog: another file than .github/seesby-catalog.json
-  --write              fix, catalog: make the changes instead of only showing them
+  --write              setup, fix, catalog: make the changes instead of only showing them
   --name <name>        send: what to call this computer (default: its own name)
   --undo               accept: show this warning again
   --no-color           Plain output
@@ -175,8 +182,9 @@ function parseArgs(argv) {
   }
   if (o.sarif && o.json) throw new Error('Use --sarif or --json, not both');
   if (o.sarif && !['scan', 'check'].includes(o.cmd)) throw new Error('--sarif only works with scan and check');
-  if (o.write && !['fix', 'catalog'].includes(o.cmd)) throw new Error('--write only works with fix and catalog');
-  if ((o.agents.length || o.about || o.catalog) && o.cmd !== 'catalog') throw new Error('--agent, --about and --catalog only work with catalog');
+  if (o.write && !['setup', 'fix', 'catalog'].includes(o.cmd)) throw new Error('--write only works with setup, fix and catalog');
+  if ((o.about || o.catalog) && o.cmd !== 'catalog') throw new Error('--about and --catalog only work with catalog');
+  if (o.agents.length && !['setup', 'catalog'].includes(o.cmd)) throw new Error('--agent only works with setup and catalog');
   if ((o.undo || o.reason) && o.cmd !== 'accept') throw new Error('--undo and --reason only work with accept');
   if ((o.for || o.by || o.out) && o.cmd !== 'report') throw new Error('--for, --by and --out only work with report');
   if (o.policy && !['scan', 'report', 'check', 'guard', 'send', 'vet'].includes(o.cmd)) throw new Error('--policy only works with scan, report, check, guard, send and vet');
@@ -412,6 +420,7 @@ async function main() {
   if (o.cmd === 'accept') return runAccept(o);
   if (o.cmd === 'catalog') return runCatalog({ names: o.names, file: o.catalog, agents: o.agents, about: o.about, write: o.write, command: COMMAND });
   if (o.cmd === 'fix') return runFix({ ...o, command: COMMAND });
+  if (o.cmd === 'setup') return runSetup({ agents: o.agents, write: o.write, command: COMMAND });
   if (o.cmd === 'report') return runReport(o);
   if (o.cmd === 'check') return runCheck(o);
   if (o.cmd === 'guard') return runGuard(o);
@@ -442,7 +451,7 @@ try {
   process.exitCode = await main();
 } catch (e) {
   // A file that cannot be read or written says so itself.
-  if (![StateError, PolicyError, SendError, VetError, UnpackError].some((k) => e instanceof k) && !(e.code && e.syscall)) throw e;
+  if (![StateError, PolicyError, SetupError, SendError, VetError, UnpackError].some((k) => e instanceof k) && !(e.code && e.syscall)) throw e;
   process.stderr.write(e.message + '\n');
   process.exitCode = 1;
 }

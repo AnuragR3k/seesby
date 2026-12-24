@@ -4,11 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { AGENTS, CATALOG_FILE, CatalogError, asItem, differences, listedAs, openNames, readCatalog, shareable } from './catalog.js';
 import { EditError, addText, valueAt } from './edit.js';
-import { backupFolder, openTarget, reason, shellWord, undoCommand, writeFix, writeNew } from './fix.js';
+import { backupFolder, makeFile, openTarget, reason, shellWord, undoCommand, writeFix } from './fix.js';
 import { CLIENTS } from './report.js';
 import { checkItem, redact, redactArgs } from './rules.js';
 import { scan } from './scan.js';
-import { cleanName, exists, outside, parseJson, shortName, tilde } from './util.js';
+import { cleanName, exists, parseJson, shortName, tilde } from './util.js';
 
 /** The top of the repository, or the folder itself. */
 function topOf(cwd) {
@@ -152,13 +152,7 @@ function put({ file, root, keys, value, title, home, show, say, write }) {
     const undo = undoCommand(backup, target.real);
     say(`  Done. ${undo ? `To undo: ${undo}` : `Backup: ${show(backup)}`}`);
   } else {
-    // A link in the project must not lead the new file somewhere else.
-    let known = dir;
-    while (!exists(known) && !isLink(known)) known = path.dirname(known);
-    if (isLink(known) && !exists(known)) throw new EditError('its folder is a broken link');
-    if (inRoot && outside(root, known)) throw new EditError('its folder is a link to a place outside the project');
-    fs.mkdirSync(dir, { recursive: true });
-    writeNew(file, next, { mode: 0o644 });
+    makeFile(file, next, { root, mode: 0o644 });
     say('  Done.');
   }
   return true;

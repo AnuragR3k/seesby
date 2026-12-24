@@ -84,7 +84,7 @@ function readNodes(text) {
   const value = () => {
     const node = { start: i };
     if (text[i] === '"') string();
-    else if (text[i] === '[') list(']', value);
+    else if (text[i] === '[') node.items = list(']', value);
     else if (text[i] === '{') {
       const names = new Set();
       node.members = list('}', () => {
@@ -174,6 +174,28 @@ export function addText(text, keys, value) {
   }
 }
 
+/** Adds texts to the end of a list that is there. Throws an EditError unless that is all that changes. */
+export function addItems(text, keys, values) {
+  try {
+    const { value: node } = locateJson(text, keys);
+    if (!node.items || !values.length) throw new EditError(UNSURE);
+    const { comments } = readNodes(text);
+    const last = node.items.at(-1);
+    const own = last && text.slice(text.lastIndexOf('\n', last.start - 1) + 1, last.start);
+    // One under the other when the list is written so, else on the same line.
+    const between = last && !own.trim() && last.start > node.start + own.length ? `${text.includes('\r\n') ? '\r\n' : '\n'}${own}` : ' ';
+    const at = last ? last.end : node.start + 1;
+    const out = `${text.slice(0, at)}${last ? `,${between}` : ''}${values.map((v) => JSON.stringify(v)).join(`,${between}`)}${text.slice(at)}`;
+
+    const wanted = parseJson(text);
+    valueAt(wanted, keys).push(...values);
+    if (!isDeepStrictEqual(parseJson(out), wanted) || !isDeepStrictEqual(readNodes(out).comments, comments)) throw new EditError(UNSURE);
+    return out;
+  } catch (e) {
+    throw e instanceof EditError ? e : new EditError(UNSURE);
+  }
+}
+
 const put = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: true, configurable: true, writable: true })[k];
 
 /** Puts a member last in an object, with the spaces its neighbours have. */
@@ -196,6 +218,41 @@ function insertMember(text, node, key, value) {
 }
 
 // ---------- TOML: only text values on one line ----------
+
+/** Adds "name = true" or "name = false" to a [table], and the table if it is not there. keys: [table, name]. */
+export function addToml(text, [name, key], value) {
+  try {
+    if (typeof value !== 'boolean') throw new EditError(UNSURE);
+    let table = [];
+    let line = -1;
+    parseToml(text, (n) => {
+      if (n.header || n.array) table = n.keys;
+      // Written as name.key = ... or name = { ... }, where a [table] may not follow.
+      else if (!table.length && n.keys[0] === name) throw new EditError(UNSURE);
+      if ((n.header || n.array) && n.keys.length === 1 && n.keys[0] === name) {
+        if (n.array || line !== -1) throw new EditError(UNSURE);
+        line = n.line;
+      }
+    });
+    const eol = text.includes('\r\n') ? '\r\n' : '\n';
+    const rows = text.split('\n');
+    const entry = `${key} = ${value}`;
+    let out;
+    if (line === -1) out = `${text}${text && !text.endsWith('\n') ? eol : ''}${text.trim() ? eol : ''}[${name}]${eol}${entry}${eol}`;
+    else {
+      const end = line === rows.length - 1;
+      rows.splice(line + 1, 0, end ? entry : `${entry}${eol === '\r\n' ? '\r' : ''}`);
+      if (end && eol === '\r\n') rows[line] += '\r';
+      out = rows.join('\n');
+    }
+    const wanted = parseToml(text);
+    put(own(wanted, name) ?? put(wanted, name, {}), key, value);
+    if (!isDeepStrictEqual(parseToml(out), wanted)) throw new EditError(UNSURE);
+    return out;
+  } catch (e) {
+    throw e instanceof EditError ? e : new EditError(UNSURE);
+  }
+}
 
 function locateToml(text, keys) {
   const lists = new Map(); // how often each [[name]] was seen
