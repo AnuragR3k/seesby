@@ -5,6 +5,8 @@
   "license": "UNLICENSED",
   "scripts": {
     "dev": "remotion studio",
+    "tune": "python3 tune.py",
+    "features": "remotion render src/index.ts Features out/strayload-features.mp4 --image-format=jpeg --jpeg-quality=95",
     "render": "remotion render src/index.ts HowItWorks out/how-strayload-works.mp4"
   },
   "dependencies": {
