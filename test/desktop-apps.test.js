@@ -111,7 +111,7 @@ test('claude desktop: risky lines and changes in the code of an extension', (t) 
   // 0.6.0 did not look there, so an update does not call the extension changed.
   const file = defaultStatePath(home);
   const old = JSON.parse(fs.readFileSync(file));
-  old.tracks = old.tracks.filter((x) => x !== 'extension-modules');
+  old.tracks = old.tracks.filter((x) => x !== 'whole-tree');
   old.pending = {};
   fs.writeFileSync(file, JSON.stringify(old));
   assert.equal(only(run(), 'SL030').length, 0);

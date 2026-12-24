@@ -8,19 +8,25 @@ const VERSION = 1;
 // What a saved state knows about. Older states lack some, and a file we did not
 // look at last time is not a change.
 const NEW_CLIENTS = ['gemini', 'copilot', 'shared'];
-const TRACKS = ['instructions', 'hook-scripts', 'big-skills', 'linked-files', 'cursor', 'vscode', 'modules', 'desktop-apps', 'extension-modules', 'server-scripts', ...NEW_CLIENTS];
+const TRACKS = ['instructions', 'hook-scripts', 'big-skills', 'linked-files', 'cursor', 'vscode', 'modules', 'desktop-apps', 'server-scripts', 'whole-tree', ...NEW_CLIENTS];
 
+export class StateError extends Error {}
+
+/** The saved scan, or null before the first one. A damaged one is not a first scan: that would approve everything. */
 export function loadState(file) {
+  let s;
   try {
-    const s = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (s && s.version === VERSION && s.items) return s;
-  } catch { /* first run or unreadable */ }
-  return null;
+    s = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    if (e.code === 'ENOENT') return null;
+  }
+  if (s?.version === VERSION && s.items && typeof s.items === 'object') return s;
+  throw new StateError(`${s?.version > VERSION ? 'A newer Strayload saved' : 'Strayload cannot read'} ${file}, so it cannot tell what changed. ${s?.version > VERSION ? 'Update Strayload.' : 'Restore the file, or delete it to start over. Starting over approves everything that is there now.'}`);
 }
 
 export function writeState(file, state) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = file + '.tmp';
+  const tmp = `${file}.${process.pid}.tmp`; // two scans may run at once
   fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
   fs.renameSync(tmp, file);
 }

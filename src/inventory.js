@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { sha256, stableStringify, readTree, commandScripts, readText, listDir, isDir, exists } from './util.js';
+import { sha256, stableStringify, readTree, inModules, commandScripts, readText, listDir, isDir, exists } from './util.js';
 
 /**
  * Inventory item shape:
@@ -63,7 +63,9 @@ export function withServerScripts(it, { home, known = [] }) {
   const words = [d.command, ...d.args];
   const at = words.findIndex((w) => /^--(directory|cwd)$/.test(w)); // uv --directory <dir> run server.py
   const flag = at === -1 ? words.find((w) => /^--(directory|cwd)=/.test(w))?.replace(/^[^=]*=/, '') : words[at + 1];
-  const find = (cwd) => commandScripts(words, { home, project: it.project ?? undefined, pluginRoot: d.pluginRoot ?? undefined, cwd });
+  // An argument may be a command itself, as in: bash -c "node server.js".
+  const commands = [words, ...d.args.filter((a) => /\s/.test(a))];
+  const find = (cwd) => commands.flatMap((c) => commandScripts(c, { home, project: it.project ?? undefined, pluginRoot: d.pluginRoot ?? undefined, cwd }));
   const places = [base, ...[d.cwd, flag].filter(Boolean).map((p) => path.resolve(base, p.replace(/^~(?=[\\/])/, () => home).replace(/\$\{?(workspaceFolder|CLAUDE_PROJECT_DIR|CLAUDE_PLUGIN_ROOT)\}?/, () => base)))];
   const scripts = [...new Map(places.flatMap(find).map((s) => [s.path, s])).values()]
     .filter((s) => s.text && !known.some((dir) => path.normalize(s.path).startsWith(path.normalize(dir) + path.sep)));
@@ -92,10 +94,13 @@ export function skillItems(dir, ctx, prefix = '', depth = 0) {
 export function skillItem(dir, name, ctx) {
   const source = path.join(dir, 'SKILL.md');
   const tree = readTree(dir);
-  return makeItem({
+  const own = tree.files.filter((f) => f.path !== 'SKILL.md' && !inModules(f.path));
+  const code = tree.files.filter((f) => f.type === 'script' && inModules(f.path));
+  const item = makeItem({
     ...ctx, kind: 'skill', name, source, hashInput: tree.hash, big: tree.big, tree: tree.tree,
-    details: { dir, text: (readText(source) ?? '').slice(0, 200_000), files: tree.files.filter((f) => f.path !== 'SKILL.md') },
+    details: { dir, text: (readText(source) ?? '').slice(0, 200_000), files: own, code },
   });
+  return tree.more ? { ...item, rehash: 'whole-tree' } : item;
 }
 
 /**

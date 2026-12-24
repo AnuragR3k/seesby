@@ -269,6 +269,8 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 - It does not watch running agents or secret-file reads.
 - It does not see connectors managed in a cloud account.
 - Past 2,000 files or 20 MB in one skill, only file names and sizes are compared.
+  A file over 1 MB is watched for changes, but its text is not checked. A linked
+  folder inside a skill counts by where it points, not by what it holds.
 - In the code of a Claude Desktop extension, only a few patterns count as risky, such
   as a download piped into a shell. Compiled programs are watched for changes only.
 - It reads the script a hook or local MCP server names, not other files that script

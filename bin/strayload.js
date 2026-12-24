@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import { scan, scanLive, defaultStatePath } from '../src/scan.js';
-import { approve } from '../src/drift.js';
+import { StateError, approve } from '../src/drift.js';
 import { accept, canAccept, listAccepted, needsApprove } from '../src/accept.js';
 import { MARK, ReportError, computerNames, decode, readScan, reportHtml } from '../src/customer-report.js';
 import { check, blocking, CheckError } from '../src/check.js';
@@ -241,4 +241,10 @@ async function main() {
   return 0;
 }
 
-process.exitCode = await main();
+try {
+  process.exitCode = await main();
+} catch (e) {
+  if (!(e instanceof StateError)) throw e;
+  process.stderr.write(e.message + '\n');
+  process.exitCode = 1;
+}

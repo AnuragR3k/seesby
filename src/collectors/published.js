@@ -1,7 +1,7 @@
 // Plugins and skills a repository holds for other people to install. Nothing on this
 // computer loads them from here, so only "strayload check" looks at them.
 import path from 'node:path';
-import { readJson, readTree, commandScripts, isDir, exists, sha256 } from '../util.js';
+import { readJson, readTree, inModules, commandScripts, isDir, exists, sha256 } from '../util.js';
 import { makeItem, skillItem, instructionItems, keepAll } from '../inventory.js';
 import { findFolders } from '../instructions.js';
 import { addPluginContents, inside } from './plugin.js';
@@ -89,7 +89,7 @@ export function collectPublished({ home, root }, loaded) {
     const found = new Map(servers.map((f) => [f.path, f]));
     for (const place of new Set([...hooks, ...servers].map((f) => path.dirname(f.path)))) {
       if (place === dir || !inside(dir, place)) continue; // the top folder can hold anything
-      for (const f of readTree(place).files) if (f.type === 'script') found.set(path.join(place, f.path), { ...f, path: path.join(place, f.path), hash: sha256(f.text) });
+      for (const f of readTree(place).files) if (f.type === 'script' && !inModules(f.path)) found.set(path.join(place, f.path), { ...f, path: path.join(place, f.path), hash: sha256(f.text) });
     }
     for (const f of hooks) found.delete(f.path); // reported with the hook
     return [...found.values()].filter((f) => inside(dir, f.path));

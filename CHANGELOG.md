@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- A damaged saved scan now stops the scan with a message. Before, it counted as a
+  first scan, which approved everything there.
+- A skill's linked files and `node_modules` are now watched and checked.
+- The script of a server started through a shell, such as `bash -c "node server.js"`,
+  is now found.
+- A NUL byte or UTF-16 no longer keeps a script from being checked.
+- A `__proto__` key in a Codex config could change how Strayload itself behaved.
+- Risky lines in the code of a Copilot extension are now reported.
+
 ## 0.7.0
 
 - `strayload report` writes a page you can print or hand to someone, from a new scan or

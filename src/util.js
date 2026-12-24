@@ -95,41 +95,64 @@ export function stableStringify(v) {
   return JSON.stringify(v);
 }
 
+const isFile = (p) => {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
+export const inModules = (p) => /(^|\/)node_modules\//.test(p);
+
 const MAX_FILES = 2000;
 const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_TEXT = 1024 * 1024;
 const SCRIPT = /\.(sh|bash|zsh|fish|ps1|psm1|bat|cmd|py|js|mjs|cjs|ts|rb|pl|php|lua|applescript|scpt)$/i;
 const DOC = /\.(md|mdc|txt|rst|html?|ya?ml|json|toml)$/i;
 
+// Shells skip NUL bytes, and Windows scripts may be UTF-16.
+const readable = (buf) => buf.toString('utf8').replaceAll('\0', '');
+
 /** 'script', 'doc' or null for a file an agent might run or read. */
 function textType(name, buf) {
-  if (buf.length > MAX_TEXT || buf.includes(0)) return null;
-  if (SCRIPT.test(name) || buf.toString('latin1', 0, 2) === '#!') return 'script';
+  if (buf.length > MAX_TEXT) return null;
+  if (SCRIPT.test(name)) return 'script';
+  if (buf.includes(0)) return null;
+  if ( buf.toString('latin1', 0, 2) === '#!') return 'script';
   return DOC.test(name) ? 'doc' : null;
 }
 
 /**
- * Hash every file under a directory, following no symlinks out, and return the
+ * Hash every file under a directory, linked files included, and return the
  * text of its scripts and documents. Past the limits only names and sizes count.
  * tree: the hash of each file, by path.
- * modules: also look in node_modules, for something that ships its own.
+ * A link to a folder counts by where it points. more: holds links or node_modules,
+ * which versions up to 0.7.0 left out of the hash.
  */
-export function readTree(dir, { modules = false } = {}) {
+export function readTree(dir) {
   const h = crypto.createHash('sha256');
   let files = 0;
   let bytes = 0;
   const texts = [];
   const tree = {};
   let big = false;
+  let more = false;
   // Defined, not assigned: a file may be called __proto__.
   const note = (r, data) => Object.defineProperty(tree, r, { value: sha256(data), enumerable: true });
   const walk = (d, rel) => {
-    for (const e of listDir(d).sort((a, b) => a.name.localeCompare(b.name))) {
-      if ((e.name === 'node_modules' && !modules) || e.name === '.git') continue;
+    // node_modules last: it must not use up the limits before the item's own files.
+    const last = (e) => e.name === 'node_modules';
+    for (const e of listDir(d).sort((a, b) => last(a) - last(b) || a.name.localeCompare(b.name))) {
+      if (e.name === '.git') continue;
+      if (last(e) || e.isSymbolicLink()) more = true;
       const full = path.join(d, e.name);
       const r = rel ? rel + '/' + e.name : e.name;
       if (e.isDirectory()) walk(full, r);
-      else if (e.isFile()) {
+      else if (e.isSymbolicLink() && !isFile(full)) {
+        const to = fs.readlinkSync(full);
+        h.update(`${r}\0link ${to}\0`);
+        note(r, `link ${to}`);
+      } else if (e.isFile() || e.isSymbolicLink()) {
         let buf;
         try {
           if (files >= 200 || bytes >= 2 * 1024 * 1024) big = true; // where 0.1.0 previews stopped reading
@@ -149,12 +172,12 @@ export function readTree(dir, { modules = false } = {}) {
         h.update(buf);
         note(r, buf);
         const type = textType(e.name, buf);
-        if (type) texts.push({ path: r, text: buf.toString('utf8'), type });
+        if (type) texts.push({ path: r, text: readable(buf), type });
       }
     }
   };
   walk(dir, '');
-  return { hash: h.digest('hex'), files: texts, big, tree };
+  return { hash: h.digest('hex'), files: texts, big, more, tree };
 }
 
 const SYSTEM_DIR = /^(\/usr|\/bin|\/sbin|\/opt\/homebrew|\/nix|[A-Za-z]:\\Windows)[\\/]/i;
@@ -182,7 +205,7 @@ export function commandScripts(command, { home, project, pluginRoot, cwd = proje
       }
       const buf = fs.readFileSync(file);
       const type = textType(file, buf);
-      if (type === 'script' || (st.mode & 0o111 && type !== 'doc')) out.set(file, { path: file, hash: sha256(buf), text: buf.includes(0) || buf.length > MAX_TEXT ? '' : buf.toString('utf8') });
+      if (type === 'script' || (st.mode & 0o111 && type !== 'doc')) out.set(file, { path: file, hash: sha256(buf), text: (buf.includes(0) && type !== 'script') || buf.length > MAX_TEXT ? '' : readable(buf) });
     } catch { /* missing or unreadable */ }
   }
   return [...out.values()];

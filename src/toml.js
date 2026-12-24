@@ -3,8 +3,11 @@
 // implementation; unknown syntax is skipped rather than thrown.
 import { readText } from './util.js';
 
+// No prototype: a key may be called __proto__.
+const table = () => Object.create(null);
+
 export function parseToml(text) {
-  const root = {};
+  const root = table();
   let current = root;
   const lines = text.split(/\r?\n/);
 
@@ -18,15 +21,15 @@ export function parseToml(text) {
       const parent = ensurePath(root, keys.slice(0, -1));
       const last = keys[keys.length - 1];
       if (!Array.isArray(parent[last])) parent[last] = [];
-      const obj = {};
+      const obj = table();
       parent[last].push(obj);
       current = obj;
       continue;
     }
 
-    const table = line.match(/^\[(.+)\]$/);
-    if (table) {
-      current = ensurePath(root, splitKey(table[1]));
+    const header = line.match(/^\[(.+)\]$/);
+    if (header) {
+      current = ensurePath(root, splitKey(header[1]));
       continue;
     }
 
@@ -50,7 +53,7 @@ export function parseToml(text) {
     const target = ensurePath(current, keys.slice(0, -1));
     target[keys[keys.length - 1]] = value;
   }
-  return root;
+  return JSON.parse(JSON.stringify(root)); // plain objects again, with __proto__ as an ordinary key
 }
 
 function needsMore(s) {
@@ -117,7 +120,7 @@ function splitKey(raw) {
 function ensurePath(obj, keys) {
   let cur = obj;
   for (const k of keys) {
-    if (cur[k] === undefined || typeof cur[k] !== 'object' || cur[k] === null) cur[k] = {};
+    if (cur[k] === undefined || typeof cur[k] !== 'object' || cur[k] === null) cur[k] = table();
     else if (Array.isArray(cur[k])) {
       cur = cur[k][cur[k].length - 1];
       continue;
@@ -181,7 +184,7 @@ function readValue(p) {
   }
   if (c === '{') {
     p.i++;
-    const obj = {};
+    const obj = table();
     for (;;) {
       skipWs(p);
       if (p.i >= s.length) throw new Error('unterminated table');
