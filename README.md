@@ -24,6 +24,7 @@ seesby scan
 
 Found 1 high, 2 medium, 1 info.
 Do this first: Remote MCP server uses plain HTTP (Cursor, tracker).
+Grade C (79 of 100). Fixing that brings it to a B.
 
 What your agents can load
   Claude Code     1 hook, 1 MCP server, 3 skills
@@ -79,6 +80,22 @@ high or critical problem, so a script can stop there. `--json` works too.
 It sends the name to npm, PyPI or GitHub, and package names to osv.dev, and nothing else.
 It does not check the other packages that a package needs, and it cannot look inside a
 server that runs on the internet. No warning is not a promise that something is safe.
+
+## The grade
+
+Every scan and report has a grade from A to F, and says what to fix for the next one:
+
+| Grade | Means |
+| --- | --- |
+| A | Nothing above low |
+| B | A few medium problems |
+| C | One kind of high problem, or many medium ones |
+| D | Two kinds of high problems, or a great many medium ones |
+| F | Something critical, or more high problems than that |
+
+Each kind of problem costs points once in full, and a little more for each other place it is
+in. A warning you accepted does not count. The grade sums up what Seesby found and nothing
+else, so an A is not a promise that you are safe.
 
 ## Approving changes
 
@@ -219,7 +236,7 @@ npx seesby report --for "Example Co"
 ```
 
 This writes `seesby-report.html`: what is wrong, why it matters, where, and how to
-fix it. It loads nothing from the internet, and printing it gives a PDF. For a team,
+fix it, with [the grade](#the-grade). It loads nothing from the internet, and printing it gives a PDF. For a team,
 each person runs `npx seesby scan --json --no-save > amy.json` and you combine the files:
 
 ```bash

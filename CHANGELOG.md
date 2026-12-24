@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Every scan and report now has a grade from A to F, with what to fix for the next one. A
+  report about several computers grades each of them. It is in `--json` as `grade`.
 - `seesby guard` now also looks at commands and files, not only MCP servers. It stops reading
   of keys and saved passwords, deleting of a home or system folder, hidden commands, and an
   agent that approves things for itself. It has you decide about `.env` files, scripts run

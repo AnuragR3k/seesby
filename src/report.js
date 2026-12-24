@@ -2,6 +2,7 @@ import { tilde, cleanName, shortName } from './util.js';
 import { canAccept } from './accept.js';
 import { redact, redactArgs } from './rules.js';
 import { powerText, serverPowers } from './combo.js';
+import { aLetter, gradeOf } from './grade.js';
 
 /** Public view of an item: no env/header values, no file contents. */
 export function publicItem(it) {
@@ -41,7 +42,7 @@ function safeUrl(u) {
 }
 
 export function toJson(result) {
-  return JSON.stringify({ ...result, items: result.items.map(publicItem) }, null, 2);
+  return JSON.stringify({ ...result, grade: gradeOf(result), items: result.items.map(publicItem) }, null, 2);
 }
 
 const ICON = { critical: '✖', high: '▲', medium: '●', low: '○', info: '·' };
@@ -130,6 +131,12 @@ export function toText(result, { color = false, minSeverity = 'low', verbose = f
   const counts = ORDER.filter((s) => result.counts[s]).map((s) => c(s, `${result.counts[s]} ${s}`)).join(', ');
   lines.push(counts ? `Found ${counts}.` : 'Found no problems.');
   say(doFirst ?? 'Nothing urgent found.', '');
+  const grade = gradeOf(result);
+  if (grade) {
+    // The problem named above is not named again.
+    const fix = grade.next?.fix.map((t) => (t === top?.title ? 'that' : `"${t}"`)).sort((a, b) => (b === 'that') - (a === 'that'));
+    say(`Grade ${grade.letter} (${grade.score} of 100).${fix ? ` Fixing ${fix.length > 1 ? `${fix.slice(0, -1).join(', ')} and ${fix.at(-1)}` : fix[0]} brings it to ${aLetter(grade.next.letter)}.` : ''}`, '');
+  }
   lines.push('');
 
   // Inventory summary.

@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { RULES, SEVERITIES, finding } from './rules.js';
 import { CLIENTS, groupByRule, plural } from './report.js';
+import { aLetter, gradeOf } from './grade.js';
 import { VERSION, cleanName, shortName } from './util.js';
 
 export class ReportError extends Error {}
@@ -168,6 +169,9 @@ export function reportHtml(scans, { forWhom, by, soc2 } = {}) {
   const levels = SEVERITIES.filter((s) => s !== 'info' && total(s)).map((s) => `${total(s)} ${s}`).join(', ');
   const scope = `Seesby read the settings of the AI coding agents on ${count(scans.length, 'computer')} and found ${count(items.length, 'thing')} they can load.${levels ? ` It reported ${levels}.` : ''}`;
 
+  const grades = scans.map((s) => ({ name: s.name, grade: gradeOf(s) })).filter((g) => g.grade).sort((a, b) => a.grade.score - b.grade.score || a.name.localeCompare(b.name));
+  const next = !many && grades[0]?.grade.next;
+
   const where = (f) => {
     const name = itemName(f);
     return `<li>${name ? `<b>${esc(name, 200)}</b> ` : ''}${esc(f.detail.replace(/^Found: /, ''))}<span class="at">${many ? `${esc(f.computer, 100)}, ` : ''}${esc(client(f.client), 60)}${f.source ? `, <code>${esc(shortPath(f.source), 300)}</code>` : ''}</span></li>`;
@@ -203,6 +207,7 @@ export function reportHtml(scans, { forWhom, by, soc2 } = {}) {
     scans.every((s) => s.live) ? 'MCP servers were also asked for their tools. A server can show a clean list to a check like this.' : `MCP servers were not asked what tools they offer${scans.some((s) => s.live) ? ' on every computer' : ''}.`,
     scans.every((s) => s.advisories) ? 'Packages that servers and hooks start by name were looked up in the public list at osv.dev. New or unreported problems are not on it, and what a package itself depends on was not looked up.' : `Packages were not compared with a list of known bad ones${scans.some((s) => s.advisories) ? ' on every computer' : ''}.`,
     ...(scans.some((s) => s.cut) ? ['One or more projects were too large to search in full for instruction files.'] : []),
+    'The grade sums up the problems found, and nothing else. An A is not a promise that a computer is safe, and accepted warnings do not lower it.',
     'This shows the state on the day of the scan. It is not a certificate.',
   ];
   const title = `AI agent security report${forWhom ? ` for ${forWhom}` : ''}`;
@@ -226,11 +231,13 @@ ${MARK}
 </header>
 <main>
 <section class="sum">
-<p class="head">${headline}</p>
+${!many && grades.length ? `<p class="grade"><span>Grade</span> ${grades[0].grade.letter}</p>` : ''}<p class="head">${headline}</p>
 <p>${scope}</p>
 ${todo.length ? `<h2>Do these first</h2>
 <ol>${todo.map((g) => `<li><b>${esc(g.title)}</b> ${count(g.list.length, 'place')}</li>`).join('')}</ol>` : ''}
+${next ? `<p class="next">Fixing ${count(next.fix.length, 'kind of problem', 'kinds of problems')} brings the grade to ${aLetter(next.letter)}: ${esc(next.fix.join('; '), 900)}.</p>` : ''}
 </section>
+${many && grades.length ? `<section class="own"><h2>Grades</h2><p>The lowest come first.</p>${table(['Computer', 'Grade', 'Score', 'To reach the next grade, fix'], grades.map(({ name, grade: g }) => [`<td><b>${esc(name, 100)}</b></td>`, `<td><b>${g.letter}</b></td>`, `<td class="n">${g.score}</td>`, `<td>${g.next ? esc(`${g.next.fix.join('; ')} (for ${aLetter(g.next.letter)})`, 900) : 'Nothing'}</td>`]))}</section>` : ''}
 ${main.length ? `<section><h2>What we found</h2>${main.map(problem).join('\n')}</section>` : ''}
 ${info.length ? `<section><h2>Good to know</h2><p>These are not problems by themselves.</p>${info.map(problem).join('\n')}</section>` : ''}
 ${accepted.length ? `<section><h2>Accepted warnings</h2><p>Someone read these and decided they are fine. They are not counted above.</p><ul class="acc">${accepted.map((f) => `<li><b>${esc(f.title)}</b> ${esc(itemName(f) ?? f.source ?? '', 300)}<span class="at">${many ? `${esc(f.computer, 100)}, ` : ''}${f.severity}${f.acceptedOn ? `, accepted ${esc(f.acceptedOn, 10)}` : ''}${f.reason ? `: ${esc(f.reason, 400)}` : ', no reason given'}</span></li>`).join('')}</ul></section>` : ''}
@@ -262,6 +269,9 @@ section{margin-top:48px}
 .meta,.at,.ref,footer{color:var(--soft);font-size:14px}
 .sum{margin-top:32px;padding:28px 32px;background:var(--blue);color:#fff}
 .sum .head{font-size:30px;line-height:1.15;letter-spacing:-.02em;font-weight:600;margin-bottom:10px}
+.sum .grade{float:right;margin:0 0 12px 24px;font-size:104px;line-height:.8;font-weight:600;letter-spacing:-.05em}
+.sum .grade span{display:block;font-size:14px;line-height:1.4;letter-spacing:0;text-align:right}
+.sum .next{margin:18px 0 0}
 .sum h2{font-size:17px;letter-spacing:0;margin:22px 0 6px}
 ol,ul{margin:0 0 12px;padding-left:20px}
 li{margin:5px 0;overflow-wrap:anywhere}
@@ -278,7 +288,7 @@ th,td{text-align:left;vertical-align:top;padding:8px 14px 8px 0;border-bottom:1p
 th{font-weight:600}
 td.n{font-variant-numeric:tabular-nums}
 footer{margin-top:56px;padding-top:16px;border-top:1px solid var(--line)}
-@media(max-width:600px){body{padding:28px 18px 48px}h1{font-size:30px}.sum{padding:22px 20px;margin-inline:-18px}.sum .head{font-size:25px}}
+@media(max-width:600px){body{padding:28px 18px 48px}h1{font-size:30px}.sum{padding:22px 20px;margin-inline:-18px}.sum .head{font-size:25px}.sum .grade{font-size:76px}}
 @page{margin:16mm}
 @media print{body{padding:0;max-width:none;font-size:11pt}.sum{-webkit-print-color-adjust:exact;print-color-adjust:exact}h2,h3,h2+p{break-after:avoid}.p,.fix,li,tr,.sum,.own{break-inside:avoid}.wide{overflow:visible}section{margin-top:32px}}
 `;
