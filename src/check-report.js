@@ -1,6 +1,7 @@
 import { cleanName, shortName } from './util.js';
 import { redact } from './rules.js';
 import { blocking } from './check.js';
+import { POLICY_FILE } from './policy.js';
 import { CLIENTS, findingLines, groupByRule, plural, publicItem } from './report.js';
 
 const clean = (s) => cleanName(String(s), 4000);
@@ -29,6 +30,8 @@ export function verdict(r, failOn) {
 
 const CUT = 'This repository is very large: some folders were not searched for instruction files.';
 
+const POLICY = `This change edits ${POLICY_FILE}. It was checked with the rules from before, and the new ones count once it is merged.`;
+
 export function checkText(r, { failOn = 'high', color = false, width = 100, minSeverity = 'low' } = {}) {
   const list = rows(r);
   const out = ['seesby check', '', `Compared ${r.head.slice(0, 7)} with ${r.base.slice(0, 7)}.`, ''];
@@ -44,6 +47,7 @@ export function checkText(r, { failOn = 'high', color = false, width = 100, minS
   if (lines.length) out.push('Problems it adds', ...lines);
   if (hidden) out.push(`${hidden} below "${minSeverity}" not shown. Add --all to see ${hidden === 1 ? 'it' : 'them'}.`);
   if (r.notFullySearched) out.push(CUT);
+  if (r.policyChanged) out.push(POLICY);
   return [...out, verdict(r, failOn)].join('\n');
 }
 
@@ -73,6 +77,7 @@ export function checkMarkdown(r, failOn) {
     out.push('', `Fix: ${text(g.fix)}`, '');
   }
   if (r.notFullySearched) out.push(CUT, '');
+  if (r.policyChanged) out.push(text(POLICY), '');
   return out.join('\n');
 }
 

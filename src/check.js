@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { scan } from './scan.js';
+import { POLICY_FILE, PolicyError, readPolicy } from './policy.js';
 import { changedFiles } from './drift.js';
 import { changedParts, itemParts } from './parts.js';
 import { SEVERITIES } from './rules.js';
@@ -83,14 +84,27 @@ function projectFolders(cwd, ref) {
   return out;
 }
 
+const blob = (cwd, ref) => attempt(['rev-parse', '--verify', '--quiet', `${ref}:${POLICY_FILE}`], { cwd });
+
+/** The rules come from the commit before the change, so a change cannot loosen its own. */
+function basePolicy(cwd, ref) {
+  if (!blob(cwd, ref)) return undefined;
+  try {
+    return readPolicy(run(['cat-file', 'blob', `${ref}:${POLICY_FILE}`], { cwd }));
+  } catch (e) {
+    throw e instanceof PolicyError ? new CheckError(e.message) : e;
+  }
+}
+
 /**
  * Compare two commits of the repository at cwd.
  * Returns { base, head, added, changed, removed, findings }, paths relative to the repository.
  */
-export function check({ cwd = process.cwd(), base, event } = {}) {
+export function check({ cwd = process.cwd(), base, event, policy } = {}) {
   const top = run(['rev-parse', '--show-toplevel'], { cwd });
   const gitDir = run(['rev-parse', '--absolute-git-dir'], { cwd });
   const found = findBase(top, { base, event });
+  const rules = policy ?? basePolicy(top, found.base);
   const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-check-')));
   try {
     const home = path.join(tmp, 'home');
@@ -105,7 +119,7 @@ export function check({ cwd = process.cwd(), base, event } = {}) {
       run(['read-tree', ref], { cwd: repo, env });
       run(['checkout-index', '--all', '--force', '--quiet'], { cwd: repo, env });
       if (!listDir(repo).some((e) => e.name === '.git')) fs.mkdirSync(path.join(repo, '.git')); // marks the top of the repository
-      const r = scan({ home, cwd: repo, projects: folders, allProjects: false, published: true, saveState: false, env: {} });
+      const r = scan({ home, cwd: repo, projects: folders, allProjects: false, published: true, saveState: false, env: {}, policy: rules });
       const here = (x) => x.source === repo || x.source?.startsWith(repo + path.sep);
       return { items: new Map(r.items.filter(here).map((i) => [i.id, i])), findings: r.findings.filter((f) => here(f) && !LISTED.has(f.rule)), cut: r.notFullySearched.length > 0 };
     };
@@ -135,6 +149,8 @@ export function check({ cwd = process.cwd(), base, event } = {}) {
         .map((f) => ({ ...f, source: rel(f.source), project: rel(f.project), detail: tidy(f.detail) }))
         .sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.rule.localeCompare(b.rule)),
       notFullySearched: after.cut,
+      policy: !!rules,
+      policyChanged: blob(top, found.base) !== blob(top, found.head),
     };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });

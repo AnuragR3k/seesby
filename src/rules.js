@@ -43,6 +43,13 @@ export const RULES = {
   SL065: { severity: 'info', owasp: 'ASI04', title: 'MCP server could not be checked live' },
   SL050: { severity: 'medium', owasp: 'ASI04', title: 'Agent config file could not be read' },
   SL070: { severity: 'medium', owasp: 'ASI01', title: 'One agent can read private data, read strangers\' text and send data out' },
+  SL080: { severity: 'critical', owasp: 'ASI04', title: 'Agent runs a package known to be malicious' },
+  SL081: { severity: 'high', owasp: 'ASI04', title: 'Agent runs a package with a serious known security hole' },
+  SL082: { severity: 'medium', owasp: 'ASI04', title: 'Agent runs a package with a known security hole' },
+  SL083: { severity: 'info', owasp: 'ASI04', title: 'Package could not be looked up' },
+  SL084: { severity: 'medium', owasp: 'ASI04', title: 'Some versions of this package were malicious' },
+  SL090: { severity: 'high', owasp: 'ASI04', title: 'MCP server is not on your company\'s list' },
+  SL091: { severity: 'high', owasp: 'ASI04', title: 'MCP server is blocked by your company' },
 };
 
 const FIXES = {
@@ -81,6 +88,13 @@ const FIXES = {
   SL064: 'Read the tool text in context. It is often harmless.',
   SL065: 'Its config was still checked. Review its tools inside your agent.',
   SL070: 'Take one of the three away: turn off a server you do not need here, or use its read-only mode. If you need them all, do not let sending tools run without asking.',
+  SL080: 'Remove it now. If it ran on this computer, change every password, key and token the agent or this account could reach. Read the entry on osv.dev for what it did.',
+  SL081: 'Move to a version with the fix and pin it. If there is none, turn the server or hook off.',
+  SL082: 'Move to a version with the fix and pin it. If there is none, read the entry on osv.dev and decide if it matters here.',
+  SL083: 'Check your connection and scan again.',
+  SL084: 'Pin a version that is not on the list. Without a fixed version Seesby cannot tell which one ran here.',
+  SL090: 'Turn it off, or ask the people who keep the list to add it.',
+  SL091: 'Remove this server.',
   SL050: 'Fix the syntax error, then scan again. Tools declared in this file are missing from the report.',
 };
 

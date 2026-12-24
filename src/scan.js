@@ -17,6 +17,8 @@ import { checkCombos } from './combo.js';
 import { loadState, saveState, diff } from './drift.js';
 import { findingKey, splitAccepted } from './accept.js';
 import { checkServers, evaluate } from './live/index.js';
+import { checkPackages } from './advisories.js';
+import { checkPolicy, withLevels } from './policy.js';
 
 /** Seesby was called Strayload until 0.8.0. What a person approved then still counts, so its file stays in use. */
 export function defaultStatePath(home) {
@@ -27,24 +29,33 @@ export function defaultStatePath(home) {
 /**
  * Run a full local scan.
  * opts: { home, cwd, projects: extra dirs, platform, env, statePath, saveState: bool, allProjects: bool,
- *   published: also list plugins and skills cwd holds for others }
+ *   published: also list plugins and skills cwd holds for others, policy: from readPolicy }
  */
 export function scan(opts = {}) {
   return report(collect(opts), opts);
 }
 
+/** Same as scan(), and also asks each MCP server for its tools. */
+export const scanLive = (opts = {}) => scanOnline({ ...opts, live: true });
+
 /**
- * Same as scan(), and also asks each MCP server for its tools.
- * Extra opts: { liveNet: bool, liveTimeout: ms, onStart(servers) }
+ * A scan that also uses the network. Extra opts:
+ * { live: ask MCP servers for their tools, liveNet: bool, liveTimeout: ms, onStart(servers) }
+ * { advisories: look packages up on osv.dev, osvUrl, onAsk(packages) }
  */
-export async function scanLive(opts = {}) {
+export async function scanOnline(opts = {}) {
   const c = collect(opts);
-  opts.onStart?.(c.items.filter((i) => i.kind === 'mcp-server' && !i.details.disabled));
-  const live = await checkServers(c.items, {
+  const advisories = opts.advisories ? await checkPackages(c.items, { url: opts.osvUrl, onAsk: opts.onAsk }) : null;
+  if (!opts.live) return report(c, opts, null, advisories);
+  // --live-net starts what npx downloads. Never start a package that is known to be malicious.
+  const bad = new Set(advisories?.findings.filter(([f]) => f.rule === 'SL080').map(([, item]) => item));
+  const items = c.items.filter((i) => !bad.has(i));
+  opts.onStart?.(items.filter((i) => i.kind === 'mcp-server' && !i.details.disabled));
+  const live = await checkServers(items, {
     home: c.home, platform: opts.platform ?? process.platform, pathVar: c.env.PATH ?? process.env.PATH ?? '/usr/bin:/bin',
     net: opts.liveNet, timeout: opts.liveTimeout,
   });
-  return report(c, opts, live);
+  return report(c, opts, live, advisories);
 }
 
 function collect(opts) {
@@ -93,7 +104,7 @@ function collect(opts) {
   return { home, env, projects, cut, parts, items };
 }
 
-function report({ home, projects, cut, parts, items }, opts, liveResults) {
+function report({ home, projects, cut, parts, items }, opts, liveResults, advisories) {
   const settings = parts.flatMap((p) => p.settings);
   const sources = [...new Set(parts.flatMap((p) => p.sources))].sort();
 
@@ -102,23 +113,30 @@ function report({ home, projects, cut, parts, items }, opts, liveResults) {
     keys.set(f, findingKey(f, about));
     return f;
   });
-  const all = [
+  const { policy } = opts;
+  const found = [
     ...settings.flatMap(keyed(checkSettings)),
     ...items.flatMap(keyed(checkItem)),
-    ...checkCombos(items, settings).map(([f, about]) => (keys.set(f, findingKey(f, about)), f)),
+    ...(policy ? items.flatMap((i) => checkPolicy(i, policy)) : []),
+    ...[...checkCombos(items, settings), ...(advisories?.findings ?? [])].map(([f, about]) => (keys.set(f, findingKey(f, about)), f)),
     ...parts.flatMap((p) => p.unreadable).map((u) => finding('SL050', u, 'The file has a syntax error, so its contents were not checked.')),
   ];
 
   const statePath = opts.statePath ?? defaultStatePath(home);
   const prev = loadState(statePath);
   const drift = diff(prev, items, { projects });
-  all.push(...drift.findings);
+  found.push(...drift.findings);
 
   // A scan without --live keeps what was approved live for servers still on the list.
   const ids = new Set([...items.map((i) => i.id), ...Object.keys(drift.approved)]);
   const prevLive = Object.fromEntries(Object.entries(prev?.live ?? {}).filter(([id]) => ids.has(id)));
   const live = liveResults ? evaluate(liveResults, prevLive) : null;
-  if (live) all.push(...live.findings);
+  if (live) found.push(...live.findings);
+  const all = policy ? found.map((f) => {
+    const w = withLevels(f, policy);
+    if (keys.has(f)) keys.set(w, keys.get(f));
+    return w;
+  }) : found;
   const { shown: findings, hidden: accepted, open } = splitAccepted(all, keys, prev?.accepted);
   if (opts.saveState !== false) saveState(statePath, drift, { live: { ...prevLive, ...live?.state }, livePending: live?.pending, findings: open, accepted: prev?.accepted });
 
@@ -137,6 +155,7 @@ function report({ home, projects, cut, parts, items }, opts, liveResults) {
     accepted,
     counts,
     ...(live ? { live: { network: !!opts.liveNet, servers: live.summary } } : {}),
+    ...(advisories ? { advisories: { source: 'osv.dev', packages: advisories.summary } } : {}),
     drift: { baseline: drift.baseline, saved: opts.saveState !== false, previousScan: drift.previousScan ?? null, added: drift.added.length, changed: drift.changed.length, removed: drift.removed.length },
   };
 }

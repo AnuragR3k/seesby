@@ -43,6 +43,13 @@ const WHY = {
   SL041: 'The wording is sometimes used to steer an agent, and is often harmless.',
   SL042: 'The agent can read text that a person looking at the file cannot see. This is a known way to hide orders.',
   SL070: 'Each of these is fine alone. Together, an order hidden in a web page, issue or email can make the agent send private data to someone else.',
+  SL080: 'Someone made this package to do harm. It runs with this person\'s access to files, keys and accounts.',
+  SL081: 'The hole is public, so attackers know how to use it.',
+  SL082: 'The hole is public. How much it matters depends on how the package is used.',
+  SL083: 'It is not known whether this package has a reported problem.',
+  SL084: 'An attacker once got bad code into this package. A start in that period may have run it.',
+  SL090: 'The company decided which servers may be used, and nobody has looked at this one.',
+  SL091: 'The company decided that this server must not be used.',
   SL050: 'Tools named in this file could not be checked, so this report may miss them.',
   SL060: 'Agents trust what a tool says about itself. A changed description can carry new orders.',
   SL061: 'The agent got a new ability that nobody has confirmed.',
@@ -53,6 +60,15 @@ const WHY = {
 };
 const OWASP = {
   ASI01: 'Agent goal hijack', ASI02: 'Tool misuse and exploitation', ASI03: 'Identity and privilege abuse', ASI04: 'Agentic supply chain vulnerabilities', ASI05: 'Unexpected code execution', ASI09: 'Human-agent trust exploitation',
+};
+
+// AICPA Trust Services Criteria that a finding has to do with.
+const SOC2 = {
+  'CC6.1': ['Access is limited to those who need it', ['SL001', 'SL002', 'SL003', 'SL005', 'SL006', 'SL009', 'SL012', 'SL014', 'SL016', 'SL018']],
+  'CC6.7': ['Data is protected when it moves or leaves', ['SL007', 'SL008', 'SL011', 'SL017', 'SL070']],
+  'CC6.8': ['Unauthorized or malicious software is prevented or found', ['SL004', 'SL010', 'SL013', 'SL015', 'SL021', 'SL022', 'SL040', 'SL041', 'SL042', 'SL063', 'SL064', 'SL080', 'SL084', 'SL090', 'SL091']],
+  'CC7.1': ['New weaknesses and changed settings are noticed', ['SL030', 'SL031', 'SL033', 'SL050', 'SL060', 'SL061', 'SL081', 'SL082']],
+  'CC8.1': ['Changes are approved before they are used', ['SL030', 'SL031', 'SL033', 'SL060', 'SL061']],
 };
 
 const list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
@@ -96,6 +112,7 @@ export function readScan(text, name) {
     projects: Array.isArray(d.projects) ? d.projects.length : 0,
     cut: Array.isArray(d.notFullySearched) && d.notFullySearched.length > 0,
     live: !!d.live,
+    advisories: !!d.advisories,
   };
 }
 
@@ -118,7 +135,7 @@ const shortPath = (p) => p.replace(/(?<=[\\/])[0-9a-f]{8}[0-9a-f_-]{16,}(?=[\\/]
 const itemName = (f) => (f.item ? shortName(f.item.slice(f.item.indexOf(':') + 1)) : null);
 
 /** The page. scans: from readScan. forWhom and by are optional names for the top. */
-export function reportHtml(scans, { forWhom, by } = {}) {
+export function reportHtml(scans, { forWhom, by, soc2 } = {}) {
   const many = scans.length > 1;
   const groups = groupByRule(scans.flatMap((s) => s.findings));
   const level = (g) => SEVERITIES.indexOf(g.severity);
@@ -167,6 +184,7 @@ export function reportHtml(scans, { forWhom, by } = {}) {
     'Seesby reads settings and files. It does not watch agents while they work, and it does not test the network or your own product.',
     'Text checks look for known patterns. They can miss a new trick, and they can flag something harmless.',
     scans.every((s) => s.live) ? 'MCP servers were also asked for their tools. A server can show a clean list to a check like this.' : `MCP servers were not asked what tools they offer${scans.some((s) => s.live) ? ' on every computer' : ''}.`,
+    scans.every((s) => s.advisories) ? 'Packages that servers and hooks start by name were looked up in the public list at osv.dev. New or unreported problems are not on it, and what a package itself depends on was not looked up.' : `Packages were not compared with a list of known bad ones${scans.some((s) => s.advisories) ? ' on every computer' : ''}.`,
     ...(scans.some((s) => s.cut) ? ['One or more projects were too large to search in full for instruction files.'] : []),
     'This shows the state on the day of the scan. It is not a certificate.',
   ];
@@ -201,6 +219,10 @@ ${info.length ? `<section><h2>Good to know</h2><p>These are not problems by them
 ${accepted.length ? `<section><h2>Accepted warnings</h2><p>Someone read these and decided they are fine. They are not counted above.</p><ul class="acc">${accepted.map((f) => `<li><b>${esc(f.title)}</b> ${esc(itemName(f) ?? f.source ?? '', 300)}<span class="at">${many ? `${esc(f.computer, 100)}, ` : ''}${f.severity}${f.acceptedOn ? `, accepted ${esc(f.acceptedOn, 10)}` : ''}${f.reason ? `: ${esc(f.reason, 400)}` : ', no reason given'}</span></li>`).join('')}</ul></section>` : ''}
 <section><h2>What the agents can load</h2>${items.length ? inventory : '<p>Nothing was found.</p>'}${servers.size ? serverTable : ''}</section>
 <section class="own"><h2>By OWASP area</h2><p>From the OWASP Top 10 for Agentic Applications (2026). The other areas cannot be seen in settings, so they were not checked.</p>${table(['Area', 'Problems found'], areas.map(([id, n]) => [`<td>${id} ${OWASP[id]}</td>`, `<td class="n">${n}</td>`]))}</section>
+${soc2 ? `<section class="own"><h2>For a SOC 2 audit</h2><p>Which Trust Services Criteria the problems above have to do with. One problem can count for two. This is a help for finding your way, not proof that a control works: your auditor decides that. No problems here does not mean a criterion is met.</p>${table(['Criterion', 'Problems found', 'Rules'], Object.entries(SOC2).map(([id, [what, rules]]) => {
+    const hit = main.filter((g) => rules.includes(g.rule));
+    return [`<td><b>${id}</b> ${what}</td>`, `<td class="n">${hit.reduce((n, g) => n + g.list.length, 0)}</td>`, `<td>${hit.map((g) => g.rule).join(', ') || 'none'}</td>`];
+  }))}</section>` : ''}
 <section><h2>What this does not cover</h2><ul>${unread.map((u) => `<li>${u}</li>`).join('')}</ul></section>
 </main>
 <footer>Made with Seesby ${VERSION}. Values that look like secrets are left out. This page still names files, tools and weak spots, so share it with care.</footer>
