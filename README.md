@@ -137,6 +137,30 @@ plugin's servers, hooks, skills, commands and agents, the scripts in the folders
 hooks and servers start from, and where a marketplace file sends people for a plugin
 kept elsewhere. They are listed as "Published".
 
+To also see the problems in GitHub's Security tab, have the Action write a SARIF file
+and upload it with GitHub's own action. That step needs one more permission, and in a
+private repository also GitHub Code Security:
+
+```yaml
+    permissions:
+      contents: read
+      security-events: write
+      actions: read # only for private repositories
+    steps:
+      # checkout as above
+      - uses: AnuragR3k/seesby@v0.9.0
+        with:
+          sarif: seesby.sarif
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always() # also when Seesby stopped the change
+        with:
+          sarif_file: seesby.sarif
+          category: seesby
+```
+
+It holds what the pull request adds, at low level or above. A problem points to the line
+it is on where Seesby knows it, and otherwise to line 1 of the file.
+
 A pull request can also edit the workflow itself. To stop that, protect
 `.github/workflows/` with code owners.
 
@@ -153,6 +177,10 @@ It looks at commits, so commit first. `--base <commit>` compares with something 
 - `--verbose` lists every item and every place a problem was found
 - `--all` includes info-level findings
 - `--json` prints machine-readable output
+- `--sarif` prints SARIF 2.1.0 for GitHub code scanning, with `scan` or `check`. Warnings
+  you accepted are left out, and so is what `--min` hides. Files in the current folder
+  get a path relative to it, so run it at the top of the repository. Files in your home
+  folder start with `~`
 - `--fail-on high` exits 2 on high or critical findings, for CI
 - `--only-cwd` skips the other projects your agents remember
 - `--no-save` does not save the scan, so there is nothing new to approve

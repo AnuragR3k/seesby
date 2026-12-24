@@ -8,6 +8,7 @@ import { MARK, OLD_MARK, ReportError, computerNames, decode, readScan, reportHtm
 import { check, blocking, CheckError } from '../src/check.js';
 import { checkJson, checkText } from '../src/check-report.js';
 import { toJson, toText } from '../src/report.js';
+import { checkSarif, scanSarif } from '../src/sarif.js';
 import { VERSION, cleanName, shortName, tilde } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
 
@@ -52,6 +53,7 @@ Live check (off by default):
 
 Options:
   --json               Print machine-readable JSON (no secret values)
+  --sarif              scan, check: print SARIF, for GitHub's Security tab
   -v, --verbose        List every item found
   --all                Show info-level findings too
   --min <severity>     Lowest severity to show: critical|high|medium|low|info (default: low)
@@ -79,6 +81,7 @@ function parseArgs(argv) {
     else if (a === '--live') o.live = true;
     else if (a === '--live-net') o.live = o.liveNet = true;
     else if (a === '--json') o.json = true;
+    else if (a === '--sarif') o.sarif = true;
     else if (a === '-v' || a === '--verbose') o.verbose = true;
     else if (a === '--all') o.min = 'info';
     else if (a === '--min') o.min = argv[++i];
@@ -99,6 +102,8 @@ function parseArgs(argv) {
     else if (!a.startsWith('-') && ['approve', 'accept', 'report'].includes(o.cmd)) o.names.push(a);
     else throw new Error(`Unknown option: ${a}`);
   }
+  if (o.sarif && o.json) throw new Error('Use --sarif or --json, not both');
+  if (o.sarif && !['scan', 'check'].includes(o.cmd)) throw new Error('--sarif only works with scan and check');
   if ((o.undo || o.reason) && o.cmd !== 'accept') throw new Error('--undo and --reason only work with accept');
   if ((o.for || o.by || o.out) && o.cmd !== 'report') throw new Error('--for, --by and --out only work with report');
   if (o.undo && !o.names.length) throw new Error('--undo needs a rule, such as: accept --undo SL010 my-server');
@@ -188,7 +193,7 @@ function runCheck(o) {
   try {
     const r = check({ base: o.base });
     const color = !o.noColor && process.stdout.isTTY && !process.env.NO_COLOR;
-    process.stdout.write((o.json ? checkJson(r, failOn) : checkText(r, { failOn, color, minSeverity: o.min, width: Math.min(110, Math.max(60, process.stdout.columns || 100)) })) + '\n');
+    process.stdout.write((o.sarif ? checkSarif(r, { minSeverity: o.min }) : o.json ? checkJson(r, failOn) : checkText(r, { failOn, color, minSeverity: o.min, width: Math.min(110, Math.max(60, process.stdout.columns || 100)) })) + '\n');
     return blocking(r, failOn).length ? 2 : 0;
   } catch (e) {
     if (!(e instanceof CheckError)) throw e;
@@ -229,7 +234,8 @@ async function main() {
   const opts = { projects: o.projects, allProjects: !o.onlyCwd, saveState: !o.noSave, liveNet: o.liveNet };
   if (o.live) opts.onStart = (s) => process.stderr.write(`Checking ${s.length} MCP ${s.length === 1 ? 'server' : 'servers'} live...\n`);
   const result = o.live ? await scanLive(opts) : scan(opts);
-  if (o.json) process.stdout.write(toJson(result) + '\n');
+  if (o.sarif) process.stdout.write(scanSarif(result, { minSeverity: o.min }) + '\n');
+  else if (o.json) process.stdout.write(toJson(result) + '\n');
   else {
     const color = !o.noColor && process.stdout.isTTY && !process.env.NO_COLOR;
     process.stdout.write(toText(result, { color, minSeverity: o.min, verbose: o.verbose, command: COMMAND, width: Math.min(110, Math.max(60, process.stdout.columns || 100)) }) + '\n');

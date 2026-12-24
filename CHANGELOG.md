@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- `seesby scan --sarif` and `seesby check --sarif` print SARIF, so problems can show in
+  GitHub's Security tab. The GitHub Action has a new `sarif` input: a file to write it to.
+  The Action still downloads nothing and needs no token; uploading is a step of its own.
+
 ## 0.8.0
 
 - Strayload is now called Seesby. The command is `npx seesby scan`. What you approved or

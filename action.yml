@@ -11,6 +11,9 @@ inputs:
   base:
     description: Compare with this commit or branch instead of the base of the pull request.
     default: ''
+  sarif:
+    description: Also write the problems to this file as SARIF, for GitHub's Security tab. Uploading it takes a step of its own.
+    default: ''
 runs:
   using: node24
   main: action/index.js
