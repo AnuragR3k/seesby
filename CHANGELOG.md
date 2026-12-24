@@ -10,6 +10,7 @@
 - A NUL byte or UTF-16 no longer keeps a script from being checked.
 - A `__proto__` key in a Codex config could change how Strayload itself behaved.
 - Risky lines in the code of a Copilot extension are now reported.
+- The page from `strayload report` now carries the new logo.
 
 ## 0.7.0
 

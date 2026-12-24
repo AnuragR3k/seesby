@@ -8,6 +8,9 @@ import { VERSION, cleanName, shortName } from './util.js';
 export class ReportError extends Error {}
 export const MARK = '<!-- strayload report -->';
 
+// The logo, drawn into the page so that the page loads nothing.
+const LOGO = '<svg viewBox="0 0 150 160" aria-hidden="true"><path fill-rule="evenodd" d="M19 5.8Q20.4 5 21.8 6.2L52.6 41.6H83.2V43.2L61.6 83.6V84.3H72.7L64.8 122.2L19 95Q11 90.2 4.6 84.6V82.6L16.1 63.8ZM23.2 66.8L58.1 90.6Q40 96 34.5 89Q27.5 81 23.2 66.8ZM130.6 5.8Q129.2 5 127.8 6.2L92.8 44.6L81.4 70.6V71.3H91.6L73.4 125V126.2H74.6L130.6 95Q138.6 90.2 145 84.6V82.6L133.5 63.8ZM126.4 66.8L91 90.6Q109.6 96 115.1 89Q122.1 81 126.4 66.8ZM17.2 101.6L54.4 125.2L39.6 132.1H38.4L17 102.6ZM132.4 101.6L93.4 125.2L110 132.1H111.2L132.6 102.6ZM63.2 134.4H84.8Q87 134.8 86 137.2L75.7 153.8Q74 155.4 72.1 153.8L62 137.2Q61 134.8 63.2 134.4Z"/></svg>';
+
 // What can go wrong, for a reader who does not know these tools.
 const WHY = {
   SL001: 'The agent can run any command, edit any file and use any tool without a person agreeing first. One bad instruction in a web page or a file is enough.',
@@ -180,6 +183,7 @@ ${MARK}
 </head>
 <body>
 <header>
+<p class="brand">${LOGO}strayload</p>
 <h1>${esc(title, 200)}</h1>
 <p class="meta">${dates.length > 1 ? `Scanned from ${dates[0]} to ${dates.at(-1)}` : `Scanned on ${dates[0]}`}${by ? `. Prepared by ${esc(by, 120)}` : ''}</p>
 </header>
@@ -211,6 +215,8 @@ h1{font-size:40px;line-height:1.1;letter-spacing:-.025em;margin:0 0 8px;font-wei
 h2{font-size:24px;line-height:1.2;letter-spacing:-.015em;margin:0 0 14px;font-weight:600}
 h3{font-size:18px;line-height:1.3;margin:0 0 6px;font-weight:600}
 p{margin:0 0 12px;max-width:68ch}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:36px;font-size:24px;line-height:1;font-weight:600;letter-spacing:-.03em}
+.brand svg{width:34px;height:36px}
 section{margin-top:48px}
 .meta,.at,.ref,footer{color:var(--soft);font-size:14px}
 .sum{margin-top:32px;padding:28px 32px;background:var(--blue);color:#fff}

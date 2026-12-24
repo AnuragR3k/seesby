@@ -851,13 +851,14 @@ body {
   gap: 2.2vw;
   margin-top: clamp(56px,7vw,130px);
   font-weight: 650;
-  font-size: 19.6vw;
+  font-size: min(21.9vw,calc((100vw - 2*var(--g))*.227));
   line-height: .76;
   letter-spacing: -.07em;
-  padding-bottom: .17em;
+  padding-bottom: .2em;
 }
 .wm svg {
-  width: 12.4vw;
+  width: .64em;
+  color: #b9bab8;
   height: auto;
   flex: none;
   margin-bottom: -.02em;
