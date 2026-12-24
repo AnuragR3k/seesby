@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { scan } from './scan.js';
+import { CATALOG_FILE } from './catalog.js';
 import { POLICY_FILE, PolicyError, readPolicy } from './policy.js';
 import { changedFiles } from './drift.js';
 import { changedParts, itemParts } from './parts.js';
@@ -84,13 +85,14 @@ function projectFolders(cwd, ref) {
   return out;
 }
 
-const blob = (cwd, ref) => attempt(['rev-parse', '--verify', '--quiet', `${ref}:${POLICY_FILE}`], { cwd });
+const blob = (cwd, ref, file = POLICY_FILE) => attempt(['rev-parse', '--verify', '--quiet', `${ref}:${file}`], { cwd });
 
 /** The rules come from the commit before the change, so a change cannot loosen its own. */
 function basePolicy(cwd, ref) {
   if (!blob(cwd, ref)) return undefined;
   try {
-    return readPolicy(run(['cat-file', 'blob', `${ref}:${POLICY_FILE}`], { cwd }));
+    const read = (file) => (blob(cwd, ref, file) ? run(['cat-file', 'blob', `${ref}:${file}`], { cwd }) : null);
+    return readPolicy(read(POLICY_FILE), POLICY_FILE, () => read(CATALOG_FILE));
   } catch (e) {
     throw e instanceof PolicyError ? new CheckError(e.message) : e;
   }
@@ -152,7 +154,7 @@ export function check({ cwd = process.cwd(), base, event, policy } = {}) {
         .sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.rule.localeCompare(b.rule)),
       notFullySearched: after.cut,
       policy: !!rules,
-      policyChanged: blob(top, found.base) !== blob(top, found.head),
+      policyChanged: [POLICY_FILE, CATALOG_FILE].some((f) => blob(top, found.base, f) !== blob(top, found.head, f)),
     };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });

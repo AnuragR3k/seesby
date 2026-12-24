@@ -267,6 +267,30 @@ before the pull request, so a change cannot loosen the rules it is checked with.
 computer, name the file: `npx seesby scan --policy policy.json`. A file with a mistake
 stops the check with a message.
 
+## Your team's list of servers
+
+Keep the MCP servers your team approved in one shared file,
+`.github/seesby-catalog.json`, so that nobody has to search for the right one:
+
+```bash
+npx seesby catalog                 # what is on the list, and what you have already
+npx seesby catalog share github    # offer one of yours to the team
+npx seesby catalog use github      # add one from the list to this project
+```
+
+`share` and `use` show what they would do. Add `--write` to do it. `share` never copies
+your keys: each env setting and header becomes a name such as `${GITHUB_TOKEN}`, which
+everyone sets on their own computer. It refuses a server whose address or arguments seem to
+hold a key, but no check finds every key, so read the file before you commit it. `use`
+writes to the project's file for Claude Code, Cursor or VS Code (`--agent`), keeps the rest
+of that file as it is, and never replaces another server with the same name.
+
+With `"allowCatalog": true` in your company's rules, exactly these servers are allowed, next
+to what `allow` names. The same package in another version, with other arguments or with an
+extra env setting is not. `seesby check` uses the list from before the pull request, so a
+new server has to be on the list first. With `--policy`, the list is
+`seesby-catalog.json` in the same folder as the rules.
+
 ## Options
 
 - `--verbose` lists every item and every place a problem was found
@@ -466,6 +490,9 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
   approve things or change these files, so it is no sandbox.
 - The guard does not support `CLAUDE_CONFIG_DIR` yet, and blocks MCP tools when it is set.
 - A `block` list alone cannot stop a server whose source has no clear name. `allow` can.
+- The team's list compares settings, not code: a script in your repository can change while
+  its command stays the same. A normal scan reports that. What people fill in for a `${NAME}`
+  is not checked.
 - A policy covers MCP servers, not skills, plugins or hooks. Only the guard stops a tool;
   a scan just reports. `localPrograms` looks at the program, not at what it does.
 - `--advisories` finds only what someone has reported. It looks at the package a command

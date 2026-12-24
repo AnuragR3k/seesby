@@ -1,4 +1,5 @@
 // A company's own rules: which MCP servers are allowed, and how much each rule weighs.
+import { CATALOG_FILE, CatalogError, differences, listedAs, readCatalog } from './catalog.js';
 import { commandSources, program, pypiName, splitWords } from './advisories.js';
 import { RULES, SEVERITIES, finding } from './rules.js';
 import { cleanName } from './util.js';
@@ -10,10 +11,13 @@ export const POLICY_FILE = '.github/seesby-policy.json';
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 // A name may say what it is: a package, an image, a host or a program.
 const KIND = /^(?:(npm|pypi|image|host|program):)?(.*)$/s;
-const KEYS = ['allow', 'block', 'localPrograms', 'levels', 'message'];
+const KEYS = ['allowCatalog', 'allow', 'block', 'localPrograms', 'levels', 'message'];
 
-/** Reads a policy. A mistake stops everything: a rule that is skipped in silence protects nobody. */
-export function readPolicy(text, name = POLICY_FILE) {
+/**
+ * Reads a policy. A mistake stops everything: a rule that is skipped in silence protects nobody.
+ * catalogText: returns the text of the team's list, for "allowCatalog", or null without one.
+ */
+export function readPolicy(text, name = POLICY_FILE, catalogText = () => null) {
   const no = (why) => {
     throw new PolicyError(`${cleanName(name, 400)}: ${why}`);
   };
@@ -42,7 +46,18 @@ export function readPolicy(text, name = POLICY_FILE) {
     if (!Object.hasOwn(RULES, rule)) no(`there is no rule "${cleanName(rule)}".`);
     if (!SEVERITIES.includes(level)) no(`the level of ${rule} must be one of ${SEVERITIES.join(', ')}.`);
   }
-  return { allow: d.allow?.map(pattern), block: (d.block ?? []).map(pattern), local: d.localPrograms ?? 'allow', levels: d.levels ?? {}, message: d.message?.trim() ?? '' };
+  if (d.allowCatalog !== undefined && typeof d.allowCatalog !== 'boolean') no('"allowCatalog" must be true or false.');
+  let catalog;
+  if (d.allowCatalog) {
+    const list = catalogText();
+    if (list === null) no(`"allowCatalog" needs the list of your team, ${CATALOG_FILE.split('/').pop()}, in the same folder.`);
+    try {
+      catalog = readCatalog(list);
+    } catch (e) {
+      throw e instanceof CatalogError ? new PolicyError(e.message) : e;
+    }
+  }
+  return { catalog, allow: (d.allow ?? (catalog ? [] : undefined))?.map(pattern), block: (d.block ?? []).map(pattern), local: d.localPrograms ?? 'allow', levels: d.levels ?? {}, message: d.message?.trim() ?? '' };
 }
 
 const KINDS = { npm: 'package', pypi: 'package', image: 'image', host: 'address', program: 'local program' };
@@ -168,8 +183,13 @@ export function checkPolicy(item, policy) {
   const listed = (tests, id) => tests.some((t) => t(id));
   const blocked = all.find((id) => listed(policy.block, id));
   if (blocked) return say('SL091', blocked, ' is blocked');
+  if (policy.catalog && listedAs(item.details, policy.catalog) !== undefined) return [];
   const missing = all.find((id) => (id.what === 'local program' && id.name !== null ? policy.local === 'block' && !listed(policy.allow ?? [], id) : policy.allow && !listed(policy.allow, id)));
-  return missing ? say('SL090', missing, missing.name ? ' is not on the list' : '') : [];
+  // One that carries a name from the team's list but is another server deserves a word.
+  const name = item.details.called ?? item.name;
+  const twin = policy.catalog?.get(name);
+  const differs = twin ? `. It is not the ${cleanName(name)} your team approved: ${differences(item.details, twin).join(', ')}` : '';
+  return missing ? say('SL090', missing, `${missing.name ? ' is not on the list' : ''}${differs}`) : [];
 }
 
 export const withLevels = (f, policy) => (Object.hasOwn(policy.levels, f.rule) ? { ...f, severity: policy.levels[f.rule] } : f);

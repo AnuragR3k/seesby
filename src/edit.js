@@ -150,6 +150,51 @@ function applyJson(text, m, { to }) {
   return out.slice(0, at) + out.slice(at).replace(/^[ \t]+/, '');
 }
 
+/** Adds a setting that is not there yet, with the objects around it. Throws an EditError unless that is all that changes. */
+export function addText(text, keys, value) {
+  try {
+    const { root, comments } = readNodes(text);
+    let node = root;
+    let depth = 0;
+    for (; depth < keys.length; depth++) {
+      const next = node.members?.find((m) => m.key === keys[depth]);
+      if (!next) break;
+      node = next.value;
+    }
+    if (!node.members || depth === keys.length) throw new EditError(UNSURE);
+    const out = insertMember(text, node, keys[depth], keys.slice(depth + 1).reduceRight((v, k) => ({ [k]: v }), value));
+
+    const wanted = parseJson(text);
+    const parent = keys.slice(0, -1).reduce((o, k) => (own(o, k) === undefined ? put(o, k, {}) : o[k]), wanted);
+    put(parent, keys.at(-1), value);
+    if (!isDeepStrictEqual(parseJson(out), wanted) || !isDeepStrictEqual(readNodes(out).comments, comments)) throw new EditError(UNSURE);
+    return out;
+  } catch (e) {
+    throw e instanceof EditError ? e : new EditError(UNSURE);
+  }
+}
+
+const put = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: true, configurable: true, writable: true })[k];
+
+/** Puts a member last in an object, with the spaces its neighbours have. */
+function insertMember(text, node, key, value) {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const unit = text.match(/\n([ \t]+)\S/)?.[1] ?? '  ';
+  const indent = (at) => text.slice(text.lastIndexOf('\n', at - 1) + 1).match(/^[ \t]*/)[0];
+  const last = node.members.at(-1);
+  const close = node.end - 1;
+  if (last && !text.slice(node.start, close).includes('\n')) {
+    const at = last.comma === null ? last.end : last.comma + 1;
+    return `${text.slice(0, at)}${last.comma === null ? ',' : ''} ${JSON.stringify(key)}: ${JSON.stringify(value)}${text.slice(at)}`;
+  }
+  const pad = last ? indent(last.start) : indent(node.start) + unit;
+  const member = `${JSON.stringify(key)}: ${JSON.stringify(value, null, unit)}`.split('\n').join(eol + pad);
+  // After any comment that follows the last member, which gets the comma it lacks.
+  const head = text.slice(0, close).trimEnd();
+  const comma = last?.comma === null;
+  return `${comma ? `${head.slice(0, last.end)},${head.slice(last.end)}` : head}${eol}${pad}${member}${eol}${indent(node.start)}${text.slice(close)}`;
+}
+
 // ---------- TOML: only text values on one line ----------
 
 function locateToml(text, keys) {

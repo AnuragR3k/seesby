@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `seesby catalog` keeps the MCP servers your team approved in one shared file. `share`
+  offers one of yours without its keys, `use` adds one to a project for Claude Code, Cursor
+  or VS Code. `"allowCatalog": true` in your company's rules allows exactly those servers.
+
 ## 0.9.0
 
 - `seesby scan --advisories` looks up the npm and PyPI packages your servers and hooks run

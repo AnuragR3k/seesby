@@ -50,7 +50,7 @@ const formatOf = (file) => (file.endsWith('.toml') ? 'toml' : 'json');
 const inside = (dir, p) => p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
 
 /** The file behind a finding, or an EditError if it is not ours to change. */
-function openTarget(f, home) {
+export function openTarget(f, home) {
   if (f.scope === 'managed') throw new EditError('your organization manages it');
   const root = f.project ?? (inside(home, f.source) ? home : path.dirname(f.source));
   const real = fs.realpathSync(f.source);
@@ -96,9 +96,9 @@ export function planFixes(findings, home) {
   return { files, refused, rest: findings.filter((f) => !repairOf(f)) };
 }
 
-const reason = (e) => (e instanceof EditError ? e.message : `it could not be read or written${e.code ? ` (${e.code})` : ''}`);
+export const reason = (e) => (e instanceof EditError ? e.message : `it could not be read or written${e.code ? ` (${e.code})` : ''}`);
 
-function writeNew(file, bytes, { mode = 0o600, owner } = {}) {
+export function writeNew(file, bytes, { mode = 0o600, owner } = {}) {
   const fd = fs.openSync(file, 'wx', 0o600);
   try {
     fs.writeFileSync(fd, bytes);
@@ -111,7 +111,7 @@ function writeNew(file, bytes, { mode = 0o600, owner } = {}) {
 }
 
 /** A new folder for the backups of one run, next to the saved scan. */
-function backupFolder(home, now = new Date()) {
+export function backupFolder(home, now = new Date()) {
   const dir = path.join(path.dirname(defaultStatePath(home)), 'backups');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (!fs.lstatSync(dir).isDirectory()) throw new EditError('the backup folder is a link');
@@ -154,7 +154,7 @@ function changeLines({ format, changes }) {
 }
 
 /** The command that puts a backup back, or null when a name is not safe to paste. */
-function undoCommand(backup, file) {
+export function undoCommand(backup, file) {
   if ([backup, file].some((p) => cleanName(p, 4000) !== p || (process.platform === 'win32' && /["%]/.test(p)))) return null;
   if (process.platform === 'win32') return `copy /Y "${backup}" "${file}"`;
   const quote = (p) => `'${p.replace(/'/g, "'\\''")}'`;
@@ -224,4 +224,4 @@ export function runFix({ names = [], write = false, projects = [], command = 'se
   return write && (failed || refused.length) ? 1 : 0;
 }
 
-const shellWord = (s) => (/^[\w@%+=:,./~-]+$/.test(s) ? s : `'${cleanName(s, 400).replace(/'/g, "'\\''")}'`);
+export const shellWord = (s) => (/^[\w@%+=:,./~-]+$/.test(s) ? s : `'${cleanName(s, 400).replace(/'/g, "'\\''")}'`);

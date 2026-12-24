@@ -1,7 +1,6 @@
 import { cleanName, shortName } from './util.js';
 import { redact } from './rules.js';
 import { blocking } from './check.js';
-import { POLICY_FILE } from './policy.js';
 import { CLIENTS, findingLines, groupByRule, plural, publicItem } from './report.js';
 
 const clean = (s) => cleanName(String(s), 4000);
@@ -30,7 +29,7 @@ export function verdict(r, failOn) {
 
 const CUT = 'This repository is very large: some folders were not searched for instruction files.';
 
-const POLICY = `This change edits ${POLICY_FILE}. It was checked with the rules from before, and the new ones count once it is merged.`;
+const POLICY = `This change edits your company's rules or your team's server list. It was checked with the rules from before, and the new ones count once it is merged.`;
 
 export function checkText(r, { failOn = 'high', color = false, width = 100, minSeverity = 'low' } = {}) {
   const list = rows(r);

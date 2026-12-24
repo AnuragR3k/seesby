@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import path from 'node:path';
 import os from 'node:os';
 import { scan, scanOnline, defaultStatePath } from '../src/scan.js';
 import { StateError, approve } from '../src/drift.js';
@@ -10,6 +11,8 @@ import { PolicyError, readPolicy } from '../src/policy.js';
 import { checkJson, checkText } from '../src/check-report.js';
 import { toJson, toText } from '../src/report.js';
 import { checkSarif, scanSarif } from '../src/sarif.js';
+import { CATALOG_FILE } from '../src/catalog.js';
+import { runCatalog } from '../src/catalog-command.js';
 import { runFix } from '../src/fix.js';
 import { GuardError, answer, judge, setup } from '../src/guard.js';
 import { VERSION, cleanName, shortName, tilde } from '../src/util.js';
@@ -27,6 +30,7 @@ Usage:
   seesby fix [<rule> [name...]] [--write]
   seesby check [--base <commit>]
   seesby report [scan.json...] [--for <name>] [--by <name>]
+  seesby catalog [share <name> | use <name>] [--write]
   seesby guard [--policy <file>]
   seesby rules
 
@@ -45,6 +49,11 @@ seesby fix shows how it would repair the problems that have one safe answer, suc
 as a permission check that is switched off, and changes nothing. With --write it
 makes those changes in your own settings and the current project, and keeps a
 backup. Everything else needs a person.
+
+seesby catalog shows the MCP servers your team approved, kept in one shared file,
+.github/seesby-catalog.json. "share" offers one of yours to the team, with every key
+and password left out. "use" adds one from the list to this project. Both only show
+what they would do, unless you add --write.
 
 seesby guard makes Claude Code ask Seesby before each MCP tool runs, and stops
 servers you have not approved. Run it in a terminal to see how to turn it on.
@@ -86,7 +95,10 @@ Options:
   --soc2               report: add a table for a SOC 2 audit
   --policy <file>      scan, report, check, guard: your company's own rules
   --out <file>         report: where to write it (default: seesby-report.html)
-  --write              fix: make the changes instead of only showing them
+  --agent <name>       catalog use: claude-code, cursor or vscode (repeatable)
+  --about <text>       catalog share: what the server is for
+  --catalog <file>     catalog: another file than .github/seesby-catalog.json
+  --write              fix, catalog: make the changes instead of only showing them
   --undo               accept: show this warning again
   --no-color           Plain output
   --version            Print the version
@@ -94,7 +106,7 @@ Options:
 `;
 
 function parseArgs(argv) {
-  const o = { cmd: null, names: [], projects: [], min: 'low' };
+  const o = { cmd: null, names: [], projects: [], agents: [], min: 'low' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '-h' || a === '--help') o.help = true;
@@ -118,6 +130,11 @@ function parseArgs(argv) {
     } else if (a === '--policy') {
       o.policy = argv[++i];
       if (!o.policy) throw new Error('--policy needs a file');
+    } else if (['--about', '--catalog', '--agent'].includes(a)) {
+      const value = argv[++i];
+      if (!value) throw new Error(`${a} needs a value`);
+      if (a === '--agent') o.agents.push(value);
+      else o[a.slice(2)] = value;
     } else if (a === '--soc2') o.soc2 = true;
     else if (a === '--undo') o.undo = true;
     else if (a === '--write') o.write = true;
@@ -126,12 +143,13 @@ function parseArgs(argv) {
       if (!o.reason) throw new Error('--reason needs a text');
     } else if (a === '--no-color') o.noColor = true;
     else if (!a.startsWith('-') && !o.cmd) o.cmd = a;
-    else if (!a.startsWith('-') && ['approve', 'accept', 'fix', 'report'].includes(o.cmd)) o.names.push(a);
+    else if (!a.startsWith('-') && ['approve', 'accept', 'fix', 'report', 'catalog'].includes(o.cmd)) o.names.push(a);
     else throw new Error(`Unknown option: ${a}`);
   }
   if (o.sarif && o.json) throw new Error('Use --sarif or --json, not both');
   if (o.sarif && !['scan', 'check'].includes(o.cmd)) throw new Error('--sarif only works with scan and check');
-  if (o.write && o.cmd !== 'fix') throw new Error('--write only works with fix');
+  if (o.write && !['fix', 'catalog'].includes(o.cmd)) throw new Error('--write only works with fix and catalog');
+  if ((o.agents.length || o.about || o.catalog) && o.cmd !== 'catalog') throw new Error('--agent, --about and --catalog only work with catalog');
   if ((o.undo || o.reason) && o.cmd !== 'accept') throw new Error('--undo and --reason only work with accept');
   if ((o.for || o.by || o.out) && o.cmd !== 'report') throw new Error('--for, --by and --out only work with report');
   if (o.policy && !['scan', 'report', 'check', 'guard'].includes(o.cmd)) throw new Error('--policy only works with scan, report, check and guard');
@@ -200,7 +218,8 @@ function policyFrom(file) {
   } catch {
     throw new PolicyError(`Cannot read ${cleanName(file, 400)}.`);
   }
-  return readPolicy(text, file);
+  const list = path.join(path.dirname(file), path.basename(CATALOG_FILE));
+  return readPolicy(text, file, () => (fs.existsSync(list) ? fs.readFileSync(list, 'utf8') : null));
 }
 
 /** Answers Claude Code, or in a terminal shows how to turn it on. Exit code 2 blocks the tool. */
@@ -291,6 +310,7 @@ async function main() {
   }
   if (o.cmd === 'approve') return runApprove(o.names);
   if (o.cmd === 'accept') return runAccept(o);
+  if (o.cmd === 'catalog') return runCatalog({ names: o.names, file: o.catalog, agents: o.agents, about: o.about, write: o.write, command: COMMAND });
   if (o.cmd === 'fix') return runFix({ ...o, command: COMMAND });
   if (o.cmd === 'report') return runReport(o);
   if (o.cmd === 'check') return runCheck(o);
