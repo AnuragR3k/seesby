@@ -13,7 +13,7 @@ import { SEVERITIES } from './rules.js';
 import { listDir } from './util.js';
 
 // A folder holding one of these can be opened as a project of its own.
-const MARKS = new Set(['.agents', '.claude', '.codex', '.copilot', '.cursor', '.gemini', '.github', '.mcp.json', '.vscode']);
+const MARKS = new Set(['.agent', '.agents', '_agent', '_agents', '.claude', '.codex', '.copilot', '.cursor', '.gemini', '.github', '.kiro', '.mcp.json', '.opencode', '.vscode', 'opencode.json', 'opencode.jsonc']);
 // Said already by the list of what is new.
 const LISTED = new Set(['SL015', 'SL020', 'SL030', 'SL031', 'SL032', 'SL033']);
 

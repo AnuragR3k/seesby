@@ -249,7 +249,8 @@ function subagents(dir, ctx, prefix = '') {
 }
 
 function addOpencode(out, file, ctx) {
-  const servers = Object.entries(object(load(out, file, ctx)?.mcp)).map(([name, s]) => {
+  // Version 2 of OpenCode keeps its servers one level down, in "servers".
+  const servers = Object.entries(object(load(out, file, ctx)?.mcp)).filter(([name, s]) => name !== 'servers' || object(s).command || object(s).url).map(([name, s]) => {
     const [command, ...args] = [object(s).command].flat();
     return [`opencode/${name}`, { ...object(s), type: undefined, command, args, env: object(s).environment }];
   });

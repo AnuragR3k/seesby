@@ -7,7 +7,7 @@ import { cleanName, exists, isDir, shortName } from './util.js';
 const VERSION = 1;
 // What a saved state knows about. Older states lack some, and a file we did not
 // look at last time is not a change.
-const NEW_CLIENTS = ['gemini', 'copilot', 'shared'];
+const NEW_CLIENTS = ['gemini', 'copilot', 'shared', 'opencode', 'kiro', 'antigravity'];
 const TRACKS = ['instructions', 'hook-scripts', 'big-skills', 'linked-files', 'cursor', 'vscode', 'modules', 'desktop-apps', 'server-scripts', 'whole-tree', ...NEW_CLIENTS];
 
 export class StateError extends Error {}

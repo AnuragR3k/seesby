@@ -21,6 +21,13 @@
   and saves a backup first. Everything else still needs a person.
 - A JSON settings file that starts with a BOM, as some Windows editors write, is now read.
   Before, it was reported as broken.
+- OpenCode, Kiro (IDE and CLI) and Google Antigravity are now scanned: MCP servers,
+  skills, commands, subagents, plugins, hooks and instruction files, for you and for each
+  project. `seesby check` finds their files in pull requests too.
+- Warnings for their settings that switch off questions, allow any command, any program
+  that runs code or any website, or let MCP tools run without asking.
+- Updating does not report their files as new: what is there on the first scan is approved.
+- A file that several agents read is still listed once.
 
 ## 0.8.0
 
