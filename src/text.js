@@ -2,10 +2,11 @@
 // instruction files, scripts and MCP tool descriptions.
 import { cleanName } from './util.js';
 
+// Each search starts at the last download word before the pipe, so repeating it costs no time.
 export const PIPE_TO_SHELL = new RegExp([
-  /(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^|;&]*\|\s*((sudo|env)\s+)?(\/\S*\/)?((ba|z|da)?sh|iex|Invoke-Expression)\b/, // curl … | sh
+  /(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b((?!(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b)[^|;&])*\|\s*((sudo|env)\s+)?(\/\S*\/)?((ba|z|da)?sh|iex|Invoke-Expression)\b/, // curl … | sh
   // curl … | python, but not when the program is given (-c, -e, -m, a file) and only reads the data
-  /(curl|wget)\b[^;&]*\|\s*(sudo\s+)?(python3?|node|perl|ruby)\b(?![ \t]+(-[a-z]*[cempn]\b|[\w.~$][\w.~$\/-]*\.(py|m?js|cjs|pl|rb)\b)(?![^\n]*\b(exec|eval|system)\b))/,
+  /(curl|wget)\b((?!(curl|wget)\b)[^;&])*\|\s*(sudo\s+)?(python3?|node|perl|ruby)\b(?![ \t]+(-[a-z]*[cempn]\b|[\w.~$][\w.~$\/-]*\.(py|m?js|cjs|pl|rb)\b)(?![^\n]*\b(exec|eval|system)\b))/,
   /\b((ba|z|da)?sh|source|eval)\s+(-\w+\s+)?["']?(<\(|\$\(|`)\s*(curl|wget)\b/, // bash <(curl …), eval "$(curl …)"
   /\b(iex|Invoke-Expression)\s*\(?\s*\(?(iwr|irm|curl|wget|Invoke-WebRequest|Invoke-RestMethod|New-Object\s+Net\.WebClient)\b/, // iex (iwr …)
 ].map((r) => r.source).join('|'), 'i');

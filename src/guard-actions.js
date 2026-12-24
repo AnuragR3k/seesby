@@ -51,19 +51,26 @@ function resolve(word, { cwd, home }) {
 const slashes = (p) => p.replace(/\\/g, '/');
 
 /** Where a link leads. The file may not exist yet, so then its folder is followed. */
-function real(p) {
-  for (const [at, rest] of [[p, ''], [path.dirname(p), path.basename(p)]]) {
-    try {
-      return path.join(fs.realpathSync.native(at), rest);
-    } catch { /* not there */ }
-  }
-  return p;
+function real(p, seen = new Map()) {
+  // The disk is asked once for each path in a command: that is slow on Windows.
+  const follow = (at) => {
+    if (!seen.has(at)) {
+      try {
+        seen.set(at, fs.realpathSync.native(at));
+      } catch {
+        seen.set(at, null); // not there
+      }
+    }
+    return seen.get(at);
+  };
+  const folder = () => follow(path.dirname(p));
+  return follow(p) ?? (folder() === null ? p : path.join(folder(), path.basename(p)));
 }
 
 function names(word, place) {
   if (word.length > 4096 || word.includes('\0')) return [word];
   const p = resolve(word, place);
-  return [...new Set([word, p, real(p)].map(slashes))];
+  return [...new Set([word, p, real(p, place.seen)].map(slashes))];
 }
 
 /** What a file is, if it matters: { kind: 'key' | 'env' | 'own' | 'settings' | 'starts' | 'company', what }. */
@@ -177,6 +184,7 @@ function judgeFiles({ name, args }, cmd, place) {
 /** Judge a shell command. place: { cwd, home, protect: tests of file names, message }. */
 export function judgeCommand(text, place, depth = 0) {
   const out = [];
+  place = { seen: new Map(), ...place };
   if (text.length > MAX_COMMAND) return ask('this command is too long to check.');
   const run = commands(text);
   const fetches = (c) => programs(c).some((p) => /^(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)$/.test(p.name));
