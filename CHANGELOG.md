@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- `seesby scan --advisories` looks up the npm and PyPI packages your servers and hooks run
+  in the public list at osv.dev, and warns when one is known to be malicious (SL080) or has
+  a known security hole (SL081, SL082). It says which version has the fix. Off by default:
+  it sends package names and versions, and nothing else. `seesby report` takes it too.
+
 ## 0.8.0
 
 - Strayload is now called Seesby. The command is `npx seesby scan`. What you approved or

@@ -156,6 +156,7 @@ It looks at commits, so commit first. `--base <commit>` compares with something 
 - `--fail-on high` exits 2 on high or critical findings, for CI
 - `--only-cwd` skips the other projects your agents remember
 - `--no-save` does not save the scan, so there is nothing new to approve
+- `--advisories` looks packages up in a public list of malicious ones (see below)
 - `--live` also asks each MCP server for its tools (see below)
 - `seesby rules` lists every rule
 
@@ -181,6 +182,26 @@ off by default because it has to start or contact your servers.
 - **Remote servers** are contacted without configured headers or credentials.
   Servers that need sign-in are reported as not checked. A token inside the
   path of a server's own URL is still sent to that server.
+
+## Known malicious packages
+
+Attackers do publish MCP servers. In September 2025 one called `postmark-mcp`
+[copied its users' email to a stranger](https://www.koi.security/blog/postmark-mcp-npm-malicious-backdoor-email-theft).
+This compares what your agents run with the public list at [osv.dev](https://osv.dev):
+
+```bash
+npx seesby scan --advisories
+```
+
+It looks up each npm and PyPI package that a server or hook starts through `npx`, `uvx`
+and the like, and tells you if that version is known to be malicious or has a known
+security hole, and which version fixes it. A package without a fixed version is judged
+as the newest one. `seesby report` takes the option too.
+
+It is off by default because it sends the names and versions of those packages to
+osv.dev, which Google runs. Nothing else is sent, and the names are printed first.
+Packages from a registry you set in the command are not looked up. With `--live-net`,
+a server found to be malicious is not started.
 
 ## What it covers
 
@@ -239,6 +260,7 @@ It flags:
 - downloads piped into a shell, in skills, their scripts, instruction files and
   the scripts hooks run
 - hidden characters that an agent can read and you cannot
+- with `--advisories`, packages known to be malicious or to have a security hole
 - servers that are fine alone and risky together: one agent that can read private
   data, read text strangers wrote, and send data out
 
@@ -246,7 +268,7 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 
 ## Safety
 
-- Without `--live` a scan only reads files: no servers started, no network requests.
+- Without `--live` or `--advisories` a scan only reads files: no servers started, no network requests.
 - `check` starts `git` to read the two commits into a temporary folder, which it
   deletes afterwards.
 - It never runs a skill or calls an MCP tool.
@@ -288,6 +310,9 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
   or address. It lists the others as not known, and never guesses. It counts what servers
   add, not what the agent can do by itself, such as reading your project. It does not
   look at which single tools you switched off.
+- `--advisories` finds only what someone has reported. It looks at the package a command
+  names, not at what that package depends on, and not at containers, programs you
+  installed, or a registry set in `.npmrc`: a private name from there is sent as well.
 - Text rules are pattern matches: they miss things and raise false alarms.
 - `check` does not look inside submodules, or download plugins a marketplace file
   takes from another repository. In a published plugin it follows scripts in the

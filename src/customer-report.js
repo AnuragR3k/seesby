@@ -43,6 +43,11 @@ const WHY = {
   SL041: 'The wording is sometimes used to steer an agent, and is often harmless.',
   SL042: 'The agent can read text that a person looking at the file cannot see. This is a known way to hide orders.',
   SL070: 'Each of these is fine alone. Together, an order hidden in a web page, issue or email can make the agent send private data to someone else.',
+  SL080: 'Someone made this package to do harm. It runs with this person\'s access to files, keys and accounts.',
+  SL081: 'The hole is public, so attackers know how to use it.',
+  SL082: 'The hole is public. How much it matters depends on how the package is used.',
+  SL083: 'It is not known whether this package has a reported problem.',
+  SL084: 'An attacker once got bad code into this package. A start in that period may have run it.',
   SL050: 'Tools named in this file could not be checked, so this report may miss them.',
   SL060: 'Agents trust what a tool says about itself. A changed description can carry new orders.',
   SL061: 'The agent got a new ability that nobody has confirmed.',
@@ -96,6 +101,7 @@ export function readScan(text, name) {
     projects: Array.isArray(d.projects) ? d.projects.length : 0,
     cut: Array.isArray(d.notFullySearched) && d.notFullySearched.length > 0,
     live: !!d.live,
+    advisories: !!d.advisories,
   };
 }
 
@@ -167,6 +173,7 @@ export function reportHtml(scans, { forWhom, by } = {}) {
     'Seesby reads settings and files. It does not watch agents while they work, and it does not test the network or your own product.',
     'Text checks look for known patterns. They can miss a new trick, and they can flag something harmless.',
     scans.every((s) => s.live) ? 'MCP servers were also asked for their tools. A server can show a clean list to a check like this.' : `MCP servers were not asked what tools they offer${scans.some((s) => s.live) ? ' on every computer' : ''}.`,
+    scans.every((s) => s.advisories) ? 'Packages that servers and hooks start by name were looked up in the public list at osv.dev. New or unreported problems are not on it, and what a package itself depends on was not looked up.' : `Packages were not compared with a list of known bad ones${scans.some((s) => s.advisories) ? ' on every computer' : ''}.`,
     ...(scans.some((s) => s.cut) ? ['One or more projects were too large to search in full for instruction files.'] : []),
     'This shows the state on the day of the scan. It is not a certificate.',
   ];

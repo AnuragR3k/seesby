@@ -6,7 +6,7 @@ import { shortName, tilde } from './util.js';
 
 // These say that something changed, which "approve" is for, or that something was
 // not checked. Live findings are left out: their text is not in any file.
-const NOT_HERE = /^SL0(3\d|50|6\d)$/;
+const NOT_HERE = /^SL0(3\d|50|6\d|83)$/;
 export const needsApprove = (rule) => /^SL0(3\d|6[0-2])$/.test(rule);
 export const canAccept = (rule) => !NOT_HERE.test(rule);
 

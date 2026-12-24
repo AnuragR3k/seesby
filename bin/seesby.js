@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import os from 'node:os';
-import { scan, scanLive, defaultStatePath } from '../src/scan.js';
+import { scan, scanOnline, defaultStatePath } from '../src/scan.js';
 import { StateError, approve } from '../src/drift.js';
 import { accept, canAccept, listAccepted, needsApprove } from '../src/accept.js';
 import { MARK, OLD_MARK, ReportError, computerNames, decode, readScan, reportHtml } from '../src/customer-report.js';
@@ -50,6 +50,11 @@ Live check (off by default):
   --live-net           Like --live, but local servers get network access. Needed
                        for npx and uvx servers, which download their code.
 
+Known problems (off by default):
+  --advisories         Look up the npm and PyPI packages your servers and hooks run
+                       on osv.dev, a public list of malicious packages and known
+                       security holes. Sends package names and versions only.
+
 Options:
   --json               Print machine-readable JSON (no secret values)
   -v, --verbose        List every item found
@@ -78,6 +83,7 @@ function parseArgs(argv) {
     else if (a === '--version') o.version = true;
     else if (a === '--live') o.live = true;
     else if (a === '--live-net') o.live = o.liveNet = true;
+    else if (a === '--advisories') o.advisories = true;
     else if (a === '--json') o.json = true;
     else if (a === '-v' || a === '--verbose') o.verbose = true;
     else if (a === '--all') o.min = 'info';
@@ -101,6 +107,7 @@ function parseArgs(argv) {
   }
   if ((o.undo || o.reason) && o.cmd !== 'accept') throw new Error('--undo and --reason only work with accept');
   if ((o.for || o.by || o.out) && o.cmd !== 'report') throw new Error('--for, --by and --out only work with report');
+  if (o.advisories && !['scan', 'report'].includes(o.cmd)) throw new Error('--advisories only works with scan and report');
   if (o.undo && !o.names.length) throw new Error('--undo needs a rule, such as: accept --undo SL010 my-server');
   for (const k of ['min', 'failOn']) {
     if (k === 'failOn' && o[k] === 'never' && o.cmd === 'check') continue;
@@ -154,6 +161,12 @@ function runAccept({ names: [id, ...names], undo, reason }) {
   return 0;
 }
 
+/** What the scan may do on the network. Says what is sent before it is sent. */
+const online = (o) => ({
+  live: o.live, liveNet: o.liveNet, advisories: o.advisories,
+  onAsk: (p) => process.stderr.write(`Asking osv.dev about ${p.length} ${p.length === 1 ? 'package' : 'packages'}: ${p.map((x) => cleanName(`${x.name}${x.version ? `@${x.version}` : ''}`, 200)).join(', ')}\n`),
+});
+
 async function runReport(o) {
   const out = o.out ?? 'seesby-report.html';
   try {
@@ -168,8 +181,8 @@ async function runReport(o) {
       return readScan(decode(buf), names[i]);
     });
     if (!scans.length) {
-      const opts = { projects: o.projects, allProjects: !o.onlyCwd, saveState: false, liveNet: o.liveNet };
-      scans.push(readScan(toJson(o.live ? await scanLive(opts) : scan(opts)), 'This computer'));
+      const opts = { projects: o.projects, allProjects: !o.onlyCwd, saveState: false, ...online(o) };
+      scans.push(readScan(toJson(opts.live || opts.advisories ? await scanOnline(opts) : scan(opts)), 'This computer'));
     }
     // Only a report made earlier is replaced, never another file.
     if (fs.existsSync(out) && !(fs.statSync(out).isFile() && [MARK, OLD_MARK].some((m) => fs.readFileSync(out, 'utf8').slice(0, 200).includes(m)))) throw new ReportError(`${cleanName(out, 400)} exists and is not a Seesby report. Choose another name with --out.`);
@@ -226,9 +239,9 @@ async function main() {
     return 1;
   }
 
-  const opts = { projects: o.projects, allProjects: !o.onlyCwd, saveState: !o.noSave, liveNet: o.liveNet };
+  const opts = { projects: o.projects, allProjects: !o.onlyCwd, saveState: !o.noSave, ...online(o) };
   if (o.live) opts.onStart = (s) => process.stderr.write(`Checking ${s.length} MCP ${s.length === 1 ? 'server' : 'servers'} live...\n`);
-  const result = o.live ? await scanLive(opts) : scan(opts);
+  const result = o.live || o.advisories ? await scanOnline(opts) : scan(opts);
   if (o.json) process.stdout.write(toJson(result) + '\n');
   else {
     const color = !o.noColor && process.stdout.isTTY && !process.env.NO_COLOR;

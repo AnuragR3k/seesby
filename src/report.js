@@ -49,7 +49,7 @@ const COLOR = { critical: '\x1b[1;31m', high: '\x1b[31m', medium: '\x1b[33m', lo
 const ORDER = ['critical', 'high', 'medium', 'low', 'info'];
 export const CLIENTS = { 'claude-code': 'Claude Code', 'claude-desktop': 'Claude Desktop', codex: 'Codex', copilot: 'GitHub Copilot', cursor: 'Cursor', gemini: 'Gemini CLI', published: 'Published', shared: 'Shared', vscode: 'VS Code', windsurf: 'Devin (Windsurf)' };
 // Signs that someone is attacking come before settings that make it easier.
-const URGENT = ['SL063', 'SL042', 'SL022', 'SL021', 'SL040', 'SL013'];
+const URGENT = ['SL080', 'SL063', 'SL042', 'SL022', 'SL021', 'SL040', 'SL013'];
 const SHOWN = 5; // items listed for one rule below high, unless --verbose
 
 const clean = (s) => cleanName(s, 4000);
@@ -186,6 +186,14 @@ export function toText(result, { color = false, minSeverity = 'low', verbose = f
     lines.push('');
   }
 
+  if (result.advisories) {
+    const { packages } = result.advisories;
+    const n = (...status) => packages.filter((p) => status.includes(p.status)).length;
+    const parts = [[n('malicious'), 'known to be malicious'], [n('vulnerable'), 'with a known security hole'], [n('was-malicious'), 'with malicious versions in the past'], [n('nothing-known'), 'with nothing known'], [n('failed'), 'not looked up']];
+    head('Known problems', packages.length ? `Looked up ${packages.length} ${packages.length === 1 ? 'package' : 'packages'} on osv.dev: ${parts.filter(([k]) => k).map(([k, s]) => `${k} ${s}`).join(', ')}.` : 'No server or hook runs a package from npm or PyPI by name.');
+    lines.push('');
+  }
+
   // Findings: each problem once, then the files and items it applies to.
   lines.push(bold('Findings'));
   const problems = findingLines(groups, { color, home: h, minSeverity, verbose, width });
@@ -197,17 +205,19 @@ export function toText(result, { color = false, minSeverity = 'low', verbose = f
   if (d.saved && groups.some((g) => canAccept(g.rule) && ORDER.indexOf(g.severity) <= ORDER.indexOf(minSeverity))) say(`Read a warning and fine with it? ${command} accept <rule> <name> hides it until something changes.`, '');
   const files = result.sources.length;
   const dirs = result.projects.length;
-  say(`Scanned ${files} config ${files === 1 ? 'file' : 'files'} and ${dirs} project ${dirs === 1 ? 'folder' : 'folders'}. ${footer(result.live)}`, '');
+  say(`Scanned ${files} config ${files === 1 ? 'file' : 'files'} and ${dirs} project ${dirs === 1 ? 'folder' : 'folders'}. ${footer(result)}`, '');
   for (const p of result.notFullySearched ?? []) say(`${tilde(p, result.home)} is very large: some of its subfolders were not searched for instruction files.`, '');
   if (doFirst && lines.length > 30) say(doFirst, ''); // the top has scrolled away
   return lines.join('\n');
 }
 
-function footer(live) {
-  if (!live) return 'Nothing left this machine.';
+function footer({ live, advisories }) {
+  const asked = advisories?.packages.length;
+  if (!live && !asked) return 'Nothing left this machine.';
   return [
-    live.servers.some((s) => s.remote && s.status !== 'skipped') && 'Contacted the remote MCP servers above without credentials.',
-    live.network && 'Local servers had network access.',
+    asked && 'Package names and versions were sent to osv.dev, nothing else.',
+    live?.servers.some((s) => s.remote && s.status !== 'skipped') && 'Contacted the remote MCP servers above without credentials.',
+    live?.network && 'Local servers had network access.',
     'Your scan results stayed on this machine.',
   ].filter(Boolean).join(' ');
 }
