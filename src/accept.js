@@ -1,4 +1,4 @@
-// strayload accept: hide a warning a person has read. It is tied to what the
+// seesby accept: hide a warning a person has read. It is tied to what the
 // warning is about, so it comes back when that changes.
 import crypto from 'node:crypto';
 import { loadState, writeState } from './drift.js';

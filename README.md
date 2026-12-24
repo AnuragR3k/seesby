@@ -1,26 +1,26 @@
-# Strayload
+# Seesby
 
 See everything your AI coding agents can load: MCP servers, skills, plugins and
-hooks. Strayload flags risky settings and tells you what changed since you last
+hooks. Seesby flags risky settings and tells you what changed since you last
 approved it.
 
 ```bash
-npx strayload scan
+npx seesby scan
 ```
 
-[![The Strayload website: "Your coding agents load more than you can see. Strayload lists all of it."](https://raw.githubusercontent.com/AnuragR3k/strayload/main/.github/images/site.png)](https://strayload.vercel.app)
+[![The Seesby website: "Your coding agents load more than you can see. Seesby lists all of it."](https://raw.githubusercontent.com/AnuragR3k/seesby/main/.github/images/site.png)](https://www.seesby.com)
 
 | What is loaded? | What changed? | What looks risky? |
 |---|---|---|
-| ![Servers, skills, hooks and plugins listed under Claude Code and Cursor](https://raw.githubusercontent.com/AnuragR3k/strayload/main/.github/images/loaded.png) | ![A skill whose fingerprint differs from the last scan](https://raw.githubusercontent.com/AnuragR3k/strayload/main/.github/images/changed.png) | ![An MCP server package with no fixed version](https://raw.githubusercontent.com/AnuragR3k/strayload/main/.github/images/risky.png) |
+| ![Servers, skills, hooks and plugins listed under Claude Code and Cursor](https://raw.githubusercontent.com/AnuragR3k/seesby/main/.github/images/loaded.png) | ![A skill whose fingerprint differs from the last scan](https://raw.githubusercontent.com/AnuragR3k/seesby/main/.github/images/changed.png) | ![An MCP server package with no fixed version](https://raw.githubusercontent.com/AnuragR3k/seesby/main/.github/images/risky.png) |
 
-These are from the website, [strayload.vercel.app](https://strayload.vercel.app).
+These are from the website, [www.seesby.com](https://www.seesby.com).
 
 No account, no dependencies. A normal scan only reads files and sends nothing.
 Needs Node 18 or later. Version 0.1 is early: expect rough edges.
 
 ```text
-strayload scan
+seesby scan
 
 Found 1 high, 2 medium, 1 info.
 Do this first: Remote MCP server uses plain HTTP (Cursor, tracker).
@@ -61,7 +61,7 @@ The first scan is saved as your starting point. After that, anything new,
 changed or removed is reported on every scan until you approve it:
 
 ```bash
-npx strayload approve
+npx seesby approve
 ```
 
 This accepts everything the last scan showed. To accept one item, add its name,
@@ -70,7 +70,7 @@ it shows up in the next one. Approving a change does not hide other findings
 about the same item.
 
 A changed item says what is different, such as `arguments`, `env API_KEY` or
-`file scripts/run.sh (new)`, but not the old or new value: Strayload keeps short
+`file scripts/run.sh (new)`, but not the old or new value: Seesby keeps short
 hashes, not your settings. Items approved with 0.6.0 or older get this from the
 first scan that finds them unchanged, or once you approve them again.
 
@@ -79,27 +79,27 @@ first scan that finds them unchanged, or once you approve them again.
 Some warnings are fine once you have read them. Hide one by its rule and name:
 
 ```bash
-npx strayload accept SL010 my-server --reason "internal package"
+npx seesby accept SL010 my-server --reason "internal package"
 ```
 
 It stays hidden, and `--fail-on` ignores it, until what it is about changes. For a
 skill, hook, server or extension that is any edit to it or the scripts it runs. Each
 scan says how many are hidden, `accept` alone lists them, and `accept --undo` brings
 one back. Changes, unreadable files and live checks cannot be accepted, and
-`strayload check` does not use your list.
+`seesby check` does not use your list.
 
 ## A report for someone else
 
 ```bash
-npx strayload report --for "Example Co"
+npx seesby report --for "Example Co"
 ```
 
-This writes `strayload-report.html`: what is wrong, why it matters, where, and how to
+This writes `seesby-report.html`: what is wrong, why it matters, where, and how to
 fix it. It loads nothing from the internet, and printing it gives a PDF. For a team,
-each person runs `npx strayload scan --json --no-save > amy.json` and you combine the files:
+each person runs `npx seesby scan --json --no-save > amy.json` and you combine the files:
 
 ```bash
-npx strayload report amy.json bo.json --for "Example Co" --by "Your name"
+npx seesby report amy.json bo.json --for "Example Co" --by "Your name"
 ```
 
 A scan file and a report name your files, tools and weak spots. Share them with care.
@@ -116,14 +116,14 @@ on: pull_request
 permissions:
   contents: read
 jobs:
-  strayload:
+  seesby:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: AnuragR3k/strayload@v0.7.1
+      - uses: AnuragR3k/seesby@v0.7.1
 ```
 
 The run's summary page lists every server, skill, hook, plugin and instruction file
@@ -143,7 +143,7 @@ A pull request can also edit the workflow itself. To stop that, protect
 On your own computer, compare your branch with main before you push:
 
 ```bash
-npx strayload check
+npx seesby check
 ```
 
 It looks at commits, so commit first. `--base <commit>` compares with something else.
@@ -157,7 +157,7 @@ It looks at commits, so commit first. `--base <commit>` compares with something 
 - `--only-cwd` skips the other projects your agents remember
 - `--no-save` does not save the scan, so there is nothing new to approve
 - `--live` also asks each MCP server for its tools (see below)
-- `strayload rules` lists every rule
+- `seesby rules` lists every rule
 
 ## Live check
 
@@ -165,7 +165,7 @@ A server can change what its tools say without any file changing on your
 machine. The live check catches that:
 
 ```bash
-npx strayload scan --live
+npx seesby scan --live
 ```
 
 It asks each server for its tool list, compares it with the list you approved, and flags
@@ -200,7 +200,7 @@ Copilot also reads `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and
 `.agents/skills`, which several agents read, are listed as "Shared".
 
 Cursor also reads `AGENTS.md` and Claude Code's skills, subagents and hooks, which
-are listed under those agents. For Cursor, Strayload checks `permissions.json`,
+are listed under those agents. For Cursor, Seesby checks `permissions.json`,
 `sandbox.json` and the command line settings. It can't see choices made in the
 Cursor app itself, such as "Run Everything" mode or switching a plugin off, or
 rules kept in your Cursor account.
@@ -208,7 +208,7 @@ rules kept in your Cursor account.
 VS Code covers profiles, Insiders and VSCodium, prompt files, agents, the extra
 folders your settings name, and extensions that give agents tools or text. It also
 reads the files of Copilot, Claude Code and `.agents/skills`, which are listed
-there. Strayload can't see choices kept inside the app, such as a plugin switched
+there. Seesby can't see choices kept inside the app, such as a plugin switched
 off for one workspace or an approval you clicked. What it lists was compared with
 what VS Code 1.151.1 loads from the same files.
 
@@ -252,14 +252,14 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 - It never runs a skill or calls an MCP tool.
 - Detected secrets are redacted. Detection is pattern-based, so check `--json`
   output before sharing it.
-- The baseline in `~/.strayload/state.json` holds names, paths and hashes, not
+- The baseline in `~/.seesby/state.json` holds names, paths and hashes, not
   config values or tool text.
 
 ## Limits
 
 - A plain scan covers config and files on disk. Changed tool descriptions need
   `--live`, which reads tools and server instructions, not prompts or resources.
-- A server can recognise Strayload and show it a clean tool list. Servers may
+- A server can recognise Seesby and show it a clean tool list. Servers may
   also behave differently without their real secrets.
 - The sandbox limits files, processes and network, not memory or CPU. It is not
   a safe place to study malware.
@@ -295,13 +295,14 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 
 ## Remove it
 
-Delete `~/.strayload`. Strayload writes nothing else.
+Delete `~/.seesby`. Seesby writes nothing else. If you used it when it was called
+Strayload, delete `~/.strayload` too.
 
 ## Develop
 
 ```bash
-git clone https://github.com/AnuragR3k/strayload.git
-cd strayload
+git clone https://github.com/AnuragR3k/seesby.git
+cd seesby
 npm test
 ```
 

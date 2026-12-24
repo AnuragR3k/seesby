@@ -4,41 +4,41 @@ import os from 'node:os';
 import { scan, scanLive, defaultStatePath } from '../src/scan.js';
 import { StateError, approve } from '../src/drift.js';
 import { accept, canAccept, listAccepted, needsApprove } from '../src/accept.js';
-import { MARK, ReportError, computerNames, decode, readScan, reportHtml } from '../src/customer-report.js';
+import { MARK, OLD_MARK, ReportError, computerNames, decode, readScan, reportHtml } from '../src/customer-report.js';
 import { check, blocking, CheckError } from '../src/check.js';
 import { checkJson, checkText } from '../src/check-report.js';
 import { toJson, toText } from '../src/report.js';
 import { VERSION, cleanName, shortName, tilde } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
 
-// How to run this again: npx leaves no "strayload" command behind.
-const COMMAND = process.env.npm_command === 'exec' ? 'npx strayload' : 'strayload';
+// How to run this again: npx leaves no "seesby" command behind.
+const COMMAND = process.env.npm_command === 'exec' ? 'npx seesby' : 'seesby';
 
-const HELP = `strayload — see every tool your AI coding agents can load
+const HELP = `seesby — see every tool your AI coding agents can load
 
 Usage:
-  strayload scan [options]
-  strayload approve [name...]
-  strayload accept [<rule> [name...]]
-  strayload check [--base <commit>]
-  strayload report [scan.json...] [--for <name>] [--by <name>]
-  strayload rules
+  seesby scan [options]
+  seesby approve [name...]
+  seesby accept [<rule> [name...]]
+  seesby check [--base <commit>]
+  seesby report [scan.json...] [--for <name>] [--by <name>]
+  seesby rules
 
 Scans Claude Code, Claude Desktop, Codex, Cursor, Devin (Windsurf), Gemini CLI,
 GitHub Copilot and VS Code configs on this machine. By default it only reads
 files: no servers started, nothing sent.
 
 Anything new, changed or removed is reported on every scan until you approve it.
-strayload approve accepts what the last scan showed, or only the items you name.
+seesby approve accepts what the last scan showed, or only the items you name.
 
-strayload accept hides a warning you have read, such as: accept SL010 my-server.
+seesby accept hides a warning you have read, such as: accept SL010 my-server.
 It comes back when what it is about changes. Without a rule it lists what you
 accepted. It does not hide changes: those need approve.
 
-strayload report writes a page you can print or hand to someone, from a new scan or
+seesby report writes a page you can print or hand to someone, from a new scan or
 from files made with scan --json, such as one per developer.
 
-strayload check compares two commits of the repository you are in, and shows what
+seesby check compares two commits of the repository you are in, and shows what
 the change gives to agents and the problems it adds. It uses git, ignores your
 own settings, and exits 2 on a high or critical problem. For pull requests.
 
@@ -63,7 +63,7 @@ Options:
   --base <commit>      check: compare with this commit or branch (default: main branch)
   --reason <text>      accept: why this is fine, for your own list
   --for, --by <name>   report: who it is for, and who made it
-  --out <file>         report: where to write it (default: strayload-report.html)
+  --out <file>         report: where to write it (default: seesby-report.html)
   --undo               accept: show this warning again
   --no-color           Plain output
   --version            Print the version
@@ -155,7 +155,7 @@ function runAccept({ names: [id, ...names], undo, reason }) {
 }
 
 async function runReport(o) {
-  const out = o.out ?? 'strayload-report.html';
+  const out = o.out ?? 'seesby-report.html';
   try {
     const names = computerNames(o.names);
     const scans = o.names.map((f, i) => {
@@ -172,7 +172,7 @@ async function runReport(o) {
       scans.push(readScan(toJson(o.live ? await scanLive(opts) : scan(opts)), 'This computer'));
     }
     // Only a report made earlier is replaced, never another file.
-    if (fs.existsSync(out) && !(fs.statSync(out).isFile() && fs.readFileSync(out, 'utf8').slice(0, 200).includes(MARK))) throw new ReportError(`${cleanName(out, 400)} exists and is not a Strayload report. Choose another name with --out.`);
+    if (fs.existsSync(out) && !(fs.statSync(out).isFile() && [MARK, OLD_MARK].some((m) => fs.readFileSync(out, 'utf8').slice(0, 200).includes(m)))) throw new ReportError(`${cleanName(out, 400)} exists and is not a Seesby report. Choose another name with --out.`);
     fs.writeFileSync(out, reportHtml(scans, { forWhom: o.for, by: o.by }), { mode: 0o600 });
     process.stdout.write(`Wrote ${cleanName(out, 400)} from ${scans.length} ${scans.length === 1 ? 'scan' : 'scans'}. Open it in a browser. To get a PDF, print it.\n`);
     return 0;

@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { MARK, ReportError, computerNames, decode, readScan, reportHtml } from '../src/customer-report.js';
 import { RULES } from '../src/rules.js';
 
-const BIN = fileURLToPath(new URL('../bin/strayload.js', import.meta.url));
-const saved = (more = {}) => JSON.stringify({ tool: 'strayload', scannedAt: '2026-12-20T10:00:00Z', home: '/home/zed', projects: [], items: [], findings: [], accepted: [], ...more });
+const BIN = fileURLToPath(new URL('../bin/seesby.js', import.meta.url));
+const saved = (more = {}) => JSON.stringify({ tool: 'seesby', scannedAt: '2026-12-20T10:00:00Z', home: '/home/zed', projects: [], items: [], findings: [], accepted: [], ...more });
 const hit = (rule, more = {}) => ({ rule, client: 'codex', source: '/home/zed/.codex/config.toml', item: 'mcp-server:s', detail: 'Runs /home/zed/x.', ...more });
 const page = (more, opts) => reportHtml([readScan(saved(more), 'a')], opts);
 
@@ -54,8 +54,8 @@ test('several computers are told apart', () => {
 });
 
 test('a wrong or newer file stops the report', () => {
-  for (const bad of ['', 'x', '5', 'null', '{}', '[]', JSON.stringify({ tool: 'strayload', findings: [] }), saved({ scannedAt: 'x' })]) assert.throws(() => readScan(bad, 'a'), ReportError, bad);
-  assert.throws(() => readScan(saved({ findings: [hit('SL999')] }), 'a'), /Update Strayload/);
+  for (const bad of ['', 'x', '5', 'null', '{}', '[]', JSON.stringify({ tool: 'seesby', findings: [] }), saved({ scannedAt: 'x' })]) assert.throws(() => readScan(bad, 'a'), ReportError, bad);
+  assert.throws(() => readScan(saved({ findings: [hit('SL999')] }), 'a'), /Update Seesby/);
   assert.equal(readScan(saved({ findings: [null, 5], items: ['x', null] }), 'a').items.length, 0);
   const text = saved();
   assert.equal(decode(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')])), text);
@@ -63,7 +63,7 @@ test('a wrong or newer file stops the report', () => {
 });
 
 test('command line: writes a page, replaces only its own, saves nothing', (t) => {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'strayload-')));
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-')));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const cli = (...args) => {
     const r = spawnSync(process.execPath, [BIN, ...args], { cwd: home, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, SystemRoot: process.env.SystemRoot } });
@@ -72,11 +72,11 @@ test('command line: writes a page, replaces only its own, saves nothing', (t) =>
   const read = (f) => fs.readFileSync(path.join(home, f), 'utf8');
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { s: { command: 'npx', args: ['pkg'], env: { API_KEY: 'very-secret-value-1' } } } }));
   assert.equal(cli('report', '--for', 'Acme')[0], 0);
-  const html = read('strayload-report.html');
+  const html = read('seesby-report.html');
   assert.ok(html.includes(MARK));
   assert.match(html, /not pinned/);
   assert.doesNotMatch(html, /very-secret/);
-  assert.ok(!fs.existsSync(path.join(home, '.strayload')));
+  assert.ok(!fs.existsSync(path.join(home, '.seesby')));
   assert.equal(cli('report')[0], 0);
   fs.writeFileSync(path.join(home, 'mine.html'), 'mine');
   assert.equal(cli('report', '--out', 'mine.html')[0], 1);

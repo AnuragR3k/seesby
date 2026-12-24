@@ -6,7 +6,7 @@ import { VERSION } from '../util.js';
 
 export const MODERN = '2026-07-28';
 export const LEGACY = '2025-11-25';
-const CLIENT_INFO = { name: 'strayload', version: VERSION };
+const CLIENT_INFO = { name: 'seesby', version: VERSION };
 const MAX_PAGES = 50;
 const MAX_TOOLS = 5000;
 
@@ -37,7 +37,7 @@ export async function listTools(transport, { probeTimeout = 6000 } = {}) {
     info = probe.result;
   } else if (offered && !offered.some((v) => typeof v === 'string' && v < MODERN)) {
     // Only versions newer than this client. Date-named, so they sort as text.
-    throw new LiveError('The server uses an MCP version Strayload does not know.');
+    throw new LiveError('The server uses an MCP version Seesby does not know.');
   } else {
     if (probe.exited) await transport.restart?.();
     const init = await transport.request('initialize', { protocolVersion: LEGACY, capabilities: {}, clientInfo: CLIENT_INFO }, { modern: false });

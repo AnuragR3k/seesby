@@ -8,7 +8,7 @@ import { exists, listDir } from '../util.js';
 import { redact, redactArgs, isSecretEntry } from '../rules.js';
 import { LiveError } from './protocol.js';
 
-export const PLACEHOLDER = 'strayload-placeholder';
+export const PLACEHOLDER = 'seesby-placeholder';
 const DOWNLOADERS = new Set(['npx', 'bunx', 'pnpx', 'uvx', 'pipx', 'npm', 'pnpm', 'yarn']);
 const CONTAINERS = new Set(['docker', 'podman', 'nerdctl']);
 const SYSTEM = ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/opt', '/nix', '/snap', '/etc'];
@@ -17,7 +17,7 @@ const HIDE = /^(\.env.*|\.npmrc|\.pypirc|\.netrc|\.git|\.ssh|\.aws)$/;
 
 /** null when local servers can be sandboxed here, otherwise the reason not. */
 export function sandboxProblem(platform = process.platform) {
-  if (platform !== 'linux') return 'Local servers are only started on Linux for now, because Strayload has no sandbox for this system yet.';
+  if (platform !== 'linux') return 'Local servers are only started on Linux for now, because Seesby has no sandbox for this system yet.';
   const r = spawnSync('bwrap', ['--unshare-all', '--die-with-parent', '--ro-bind', '/', '/', 'true'], { timeout: 5000, stdio: 'ignore' });
   if (r.error?.code === 'ENOENT') return 'Local servers need the "bwrap" sandbox. Install the bubblewrap package.';
   if (r.status !== 0) return 'The "bwrap" sandbox does not work on this system, so local servers were not started.';

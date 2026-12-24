@@ -1,5 +1,5 @@
 // Plugins and skills a repository holds for other people to install. Nothing on this
-// computer loads them from here, so only "strayload check" looks at them.
+// computer loads them from here, so only "seesby check" looks at them.
 import path from 'node:path';
 import { readJson, readTree, inModules, commandScripts, isDir, exists, sha256 } from '../util.js';
 import { makeItem, skillItem, instructionItems, keepAll } from '../inventory.js';

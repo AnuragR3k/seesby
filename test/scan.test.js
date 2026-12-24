@@ -16,7 +16,7 @@ const FAKE_GH = 'ghp_' + 'a1B2'.repeat(9);
 const FAKE_PASS = 'fixture-' + 'password-value';
 
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'strayload-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, 'home');
   const proj = path.join(root, 'proj');
@@ -92,7 +92,7 @@ test('secrets are flagged but never printed or stored', (t) => {
   const r = run();
   assert.ok(r.findings.some((f) => f.rule === 'SL012'));
   assert.ok(!r.findings.some((f) => f.detail.includes('OK_TOKEN')));
-  const state = fs.readFileSync(path.join(home, '.strayload/state.json'), 'utf8');
+  const state = fs.readFileSync(path.join(home, '.seesby/state.json'), 'utf8');
   for (const out of [toJson(r), toText(r, { minSeverity: 'info', verbose: true }), state]) {
     assert.ok(!out.includes(FAKE_GH), 'token leaked');
     assert.ok(!out.includes(FAKE_PASS), 'password leaked');
@@ -167,9 +167,9 @@ test('toml parser', () => {
 test('--fail-on exits 2', (t) => {
   const { home, proj, write } = fixture(t);
   write(home, '.claude/settings.json', { permissions: { defaultMode: 'bypassPermissions' } });
-  const bin = fileURLToPath(new URL('../bin/strayload.js', import.meta.url));
+  const bin = fileURLToPath(new URL('../bin/seesby.js', import.meta.url));
   const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home };
   const p = spawnSync(process.execPath, [bin, 'scan', '--no-save', '--fail-on', 'high'], { cwd: proj, env, encoding: 'utf8' });
   assert.equal(p.status, 2, p.stderr);
-  assert.ok(!fs.existsSync(path.join(home, '.strayload')));
+  assert.ok(!fs.existsSync(path.join(home, '.seesby')));
 });

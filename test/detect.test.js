@@ -1,4 +1,4 @@
-// Each test here is an attack Strayload 0.1.0 missed at first, or a harmless
+// Each test here is an attack Seesby 0.1.0 missed at first, or a harmless
 // setup that must stay quiet.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ const FAKE_PASS = 'fixture-' + 'password-value';
 const tags = (s) => [...s].map((c) => String.fromCodePoint(0xE0000 + c.codePointAt(0))).join('');
 
 function fixture(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'strayload-')));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, 'home');
   const proj = path.join(root, 'proj');
@@ -122,7 +122,7 @@ test('hook script text and secrets are never printed or stored', (t) => {
   write(home, '.claude/hooks/a.sh', `export TOKEN=${FAKE_PASS}\n${PIPE}\n`);
   write(home, '.claude/settings.json', hook('sh ~/.claude/hooks/a.sh'));
   const r = run();
-  const state = fs.readFileSync(path.join(home, '.strayload/state.json'), 'utf8');
+  const state = fs.readFileSync(path.join(home, '.seesby/state.json'), 'utf8');
   for (const out of [toJson(r), toText(r, { minSeverity: 'info', verbose: true }), state]) assert.ok(!out.includes(FAKE_PASS));
 });
 
@@ -169,7 +169,7 @@ test('an edited instruction file is a low finding', (t) => {
   assert.deepEqual(f.map((x) => [x.rule, x.severity]), [['SL033', 'low']]);
 });
 
-test('updating Strayload does not report old files as new or changed', (t) => {
+test('updating Seesby does not report old files as new or changed', (t) => {
   const { home, proj, write, run } = fixture(t);
   write(proj, 'CLAUDE.md', 'one');
   write(home, '.claude/hooks/fmt.sh', 'echo ok');
@@ -178,7 +178,7 @@ test('updating Strayload does not report old files as new or changed', (t) => {
   write(home, '.claude/skills/big/SKILL.md', '# big');
   run();
   // Rewrite the state the way 0.1.0 before this change saved it.
-  const file = path.join(home, '.strayload/state.json');
+  const file = path.join(home, '.seesby/state.json');
   const s = JSON.parse(fs.readFileSync(file, 'utf8'));
   delete s.tracks;
   for (const [id, it] of Object.entries(s.items)) {
@@ -231,7 +231,7 @@ test('reading a download with a small program is not running it', (t) => {
 });
 
 test('code modules of an installed plugin are listed, and not as new after an update', (t) => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'strayload-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const write = (rel, data) => {
     const f = path.join(home, rel);
@@ -248,7 +248,7 @@ test('code modules of an installed plugin are listed, and not as new after an up
   fs.mkdirSync(cwd);
   const run = () => scan({ home, cwd, platform: 'linux', env: {} });
   assert.ok(run().items.some((i) => i.kind === 'hook' && i.name.endsWith('module ./register.js')));
-  const file = path.join(home, '.strayload', 'state.json');
+  const file = path.join(home, '.seesby', 'state.json');
   const old = JSON.parse(fs.readFileSync(file));
   old.tracks = old.tracks.filter((x) => x !== 'modules');
   for (const id of Object.keys(old.items)) if (id.includes('module ')) delete old.items[id];

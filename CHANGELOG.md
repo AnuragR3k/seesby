@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Strayload is now called Seesby. The command is `npx seesby scan`. What you approved or
+  accepted before still counts: if `~/.strayload` is there, Seesby keeps using it. Scan
+  files made with Strayload still work in `seesby report`.
 - New rule SL070 warns when the MCP servers of one agent can, together, read private
   data, read text strangers wrote and send data out. With all three, an order hidden in
   a web page can make the agent send your data away. The warning names the server behind

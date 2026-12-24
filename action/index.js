@@ -24,6 +24,6 @@ try {
   process.exitCode = blocking(r, failOn).length ? 1 : 0;
 } catch (e) {
   // A check that could not run must not look like one that passed.
-  say(`::error title=Strayload could not check this change::${String(e instanceof CheckError ? e.message : e.stack).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`);
+  say(`::error title=Seesby could not check this change::${String(e instanceof CheckError ? e.message : e.stack).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`);
   process.exitCode = 1;
 }

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { collectClaudeCode, claudeProjects } from './collectors/claude-code.js';
@@ -17,8 +18,10 @@ import { loadState, saveState, diff } from './drift.js';
 import { findingKey, splitAccepted } from './accept.js';
 import { checkServers, evaluate } from './live/index.js';
 
+/** Seesby was called Strayload until 0.8.0. What a person approved then still counts, so its file stays in use. */
 export function defaultStatePath(home) {
-  return path.join(home, '.strayload', 'state.json');
+  const [file, old] = ['.seesby', '.strayload'].map((dir) => path.join(home, dir, 'state.json'));
+  return !fs.existsSync(file) && fs.existsSync(old) ? old : file;
 }
 
 /**
@@ -123,7 +126,7 @@ function report({ home, projects, cut, parts, items }, opts, liveResults) {
 
   const counts = Object.fromEntries(SEVERITIES.map((s) => [s, findings.filter((f) => f.severity === s).length]));
   return {
-    tool: 'strayload',
+    tool: 'seesby',
     scannedAt: new Date().toISOString(),
     home,
     projects,

@@ -1,13 +1,13 @@
 {
-  "name": "strayload-video",
+  "name": "seesby-video",
   "version": "1.0.0",
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
     "dev": "remotion studio",
     "tune": "python3 tune.py",
-    "features": "remotion render src/index.ts Features out/strayload-features.mp4 --image-format=jpeg --jpeg-quality=95",
-    "render": "remotion render src/index.ts HowItWorks out/how-strayload-works.mp4"
+    "features": "remotion render src/index.ts Features out/seesby-features.mp4 --image-format=jpeg --jpeg-quality=95",
+    "render": "remotion render src/index.ts HowItWorks out/how-seesby-works.mp4"
   },
   "dependencies": {
     "@remotion/cli": "4.0.551",

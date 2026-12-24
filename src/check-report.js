@@ -31,7 +31,7 @@ const CUT = 'This repository is very large: some folders were not searched for i
 
 export function checkText(r, { failOn = 'high', color = false, width = 100, minSeverity = 'low' } = {}) {
   const list = rows(r);
-  const out = ['strayload check', '', `Compared ${r.head.slice(0, 7)} with ${r.base.slice(0, 7)}.`, ''];
+  const out = ['seesby check', '', `Compared ${r.head.slice(0, 7)} with ${r.base.slice(0, 7)}.`, ''];
   if (list.length) {
     out.push('What this change gives your agents');
     for (const x of list) {
@@ -48,7 +48,7 @@ export function checkText(r, { failOn = 'high', color = false, width = 100, minS
 }
 
 export function checkJson(r, failOn) {
-  return JSON.stringify({ tool: 'strayload', ...r, added: r.added.map(publicItem), changed: r.changed.map((it) => ({ ...publicItem(it), changedFiles: it.changedFiles, changedParts: it.changedParts })), removed: r.removed.map(publicItem), blocked: blocking(r, failOn).length > 0 }, null, 2);
+  return JSON.stringify({ tool: 'seesby', ...r, added: r.added.map(publicItem), changed: r.changed.map((it) => ({ ...publicItem(it), changedFiles: it.changedFiles, changedParts: it.changedParts })), removed: r.removed.map(publicItem), blocked: blocking(r, failOn).length > 0 }, null, 2);
 }
 
 // Everything below comes from a pull request, so it must not turn into markup.

@@ -107,7 +107,7 @@ export function findingLines(groups, { color, home: h = null, minSeverity = 'low
   return { lines, hidden: groups.filter((g) => !shown.includes(g)).reduce((n, g) => n + g.list.length, 0) };
 }
 
-export function toText(result, { color = false, minSeverity = 'low', verbose = false, command = 'strayload', width = 100 } = {}) {
+export function toText(result, { color = false, minSeverity = 'low', verbose = false, command = 'seesby', width = 100 } = {}) {
   const c = (sev, s) => (color ? COLOR[sev] + s + '\x1b[0m' : s);
   const bold = (s) => (color ? '\x1b[1m' + s + '\x1b[0m' : s);
   const h = result.home;
@@ -124,7 +124,7 @@ export function toText(result, { color = false, minSeverity = 'low', verbose = f
   const where = first && (itemName(first) ?? tilde(clean(first.source ?? ''), h));
   const doFirst = top && `Do this first: ${top.title} (${clientName(first.client)}, ${where}${top.list.length > 1 ? `, and ${top.list.length - 1} more` : ''}).`;
 
-  lines.push(bold('strayload scan'));
+  lines.push(bold('seesby scan'));
   lines.push('');
   const counts = ORDER.filter((s) => result.counts[s]).map((s) => c(s, `${result.counts[s]} ${s}`)).join(', ');
   lines.push(counts ? `Found ${counts}.` : 'Found no problems.');

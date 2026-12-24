@@ -24,7 +24,7 @@ export function httpTransport(url, { timeout = 20000 } = {}) {
         if (version) headers['mcp-protocol-version'] = version;
       }
       const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'manual', signal: ctl.signal });
-      if (res.status === 401 || res.status === 403) throw new LiveError('The server needs sign-in, and Strayload never sends credentials.');
+      if (res.status === 401 || res.status === 403) throw new LiveError('The server needs sign-in, and Seesby never sends credentials.');
       if (res.status >= 300 && res.status < 400) throw new LiveError('The server redirects elsewhere; redirects are not followed.');
       if (body.method === 'initialize') session = res.headers.get('mcp-session-id');
       if (wantId === undefined) {

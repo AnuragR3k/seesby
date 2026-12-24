@@ -1,4 +1,4 @@
-// strayload report: one page about one or more scans, for someone who was not there.
+// seesby report: one page about one or more scans, for someone who was not there.
 // It needs nothing from the internet, and can be printed or saved as a PDF.
 import path from 'node:path';
 import { RULES, SEVERITIES, finding } from './rules.js';
@@ -6,7 +6,8 @@ import { CLIENTS, groupByRule, plural } from './report.js';
 import { VERSION, cleanName, shortName } from './util.js';
 
 export class ReportError extends Error {}
-export const MARK = '<!-- strayload report -->';
+export const MARK = '<!-- seesby report -->';
+export const OLD_MARK = '<!-- strayload report -->'; // the name until 0.8.0
 
 // The logo, drawn into the page so that the page loads nothing.
 const LOGO = '<svg viewBox="0 0 150 160" aria-hidden="true"><path fill-rule="evenodd" d="M19 5.8Q20.4 5 21.8 6.2L52.6 41.6H83.2V43.2L61.6 83.6V84.3H72.7L64.8 122.2L19 95Q11 90.2 4.6 84.6V82.6L16.1 63.8ZM23.2 66.8L58.1 90.6Q40 96 34.5 89Q27.5 81 23.2 66.8ZM130.6 5.8Q129.2 5 127.8 6.2L92.8 44.6L81.4 70.6V71.3H91.6L73.4 125V126.2H74.6L130.6 95Q138.6 90.2 145 84.6V82.6L133.5 63.8ZM126.4 66.8L91 90.6Q109.6 96 115.1 89Q122.1 81 126.4 66.8ZM17.2 101.6L54.4 125.2L39.6 132.1H38.4L17 102.6ZM132.4 101.6L93.4 125.2L110 132.1H111.2L132.6 102.6ZM63.2 134.4H84.8Q87 134.8 86 137.2L75.7 153.8Q74 155.4 72.1 153.8L62 137.2Q61 134.8 63.2 134.4Z"/></svg>';
@@ -72,15 +73,15 @@ export function readScan(text, name) {
   try {
     d = JSON.parse(text);
   } catch {
-    throw new ReportError(`${name} is not a saved scan. Make one with: strayload scan --json > ${name}`);
+    throw new ReportError(`${name} is not a saved scan. Make one with: seesby scan --json > ${name}`);
   }
-  if (d?.tool !== 'strayload' || !Array.isArray(d.items) || !Array.isArray(d.findings) || !str(d.scannedAt) || Number.isNaN(Date.parse(d.scannedAt))) throw new ReportError(`${name} is not a saved scan. Make one with: strayload scan --json > ${name}`);
+  if (!['seesby', 'strayload'].includes(d?.tool) || !Array.isArray(d.items) || !Array.isArray(d.findings) || !str(d.scannedAt) || Number.isNaN(Date.parse(d.scannedAt))) throw new ReportError(`${name} is not a saved scan. Make one with: seesby scan --json > ${name}`);
   const home = str(d.home);
   // The scan may come from another system, so both kinds of slash count.
   const short = (s) => (home ? s.split(home + '/').join('~/').split(home + '\\').join('~\\') : s);
   const read = (f) => {
     // Leaving a problem out without a word would be worse than stopping.
-    if (!Object.hasOwn(RULES, f.rule)) throw new ReportError(`${name} has a finding this version does not know (${cleanName(f.rule)}). Update Strayload.`);
+    if (!Object.hasOwn(RULES, f.rule)) throw new ReportError(`${name} has a finding this version does not know (${cleanName(f.rule)}). Update Seesby.`);
     return {
       ...finding(f.rule, { client: str(f.client) ?? '', source: str(f.source) && short(f.source) }, short(str(f.detail) ?? '')),
       item: str(f.item), computer: name, reason: str(f.reason), acceptedOn: str(f.acceptedOn),
@@ -134,7 +135,7 @@ export function reportHtml(scans, { forWhom, by } = {}) {
     ? `${count(urgent, 'problem needs', 'problems need')} fixing now`
     : main.length ? 'Nothing urgent, some things to tidy up' : 'No problems found';
   const levels = SEVERITIES.filter((s) => s !== 'info' && total(s)).map((s) => `${total(s)} ${s}`).join(', ');
-  const scope = `Strayload read the settings of the AI coding agents on ${count(scans.length, 'computer')} and found ${count(items.length, 'thing')} they can load.${levels ? ` It reported ${levels}.` : ''}`;
+  const scope = `Seesby read the settings of the AI coding agents on ${count(scans.length, 'computer')} and found ${count(items.length, 'thing')} they can load.${levels ? ` It reported ${levels}.` : ''}`;
 
   const where = (f) => {
     const name = itemName(f);
@@ -163,7 +164,7 @@ export function reportHtml(scans, { forWhom, by } = {}) {
 
   const todo = main.filter((g) => level(g) <= SEVERITIES.indexOf('medium')).slice(0, 5);
   const unread = [
-    'Strayload reads settings and files. It does not watch agents while they work, and it does not test the network or your own product.',
+    'Seesby reads settings and files. It does not watch agents while they work, and it does not test the network or your own product.',
     'Text checks look for known patterns. They can miss a new trick, and they can flag something harmless.',
     scans.every((s) => s.live) ? 'MCP servers were also asked for their tools. A server can show a clean list to a check like this.' : `MCP servers were not asked what tools they offer${scans.some((s) => s.live) ? ' on every computer' : ''}.`,
     ...(scans.some((s) => s.cut) ? ['One or more projects were too large to search in full for instruction files.'] : []),
@@ -184,7 +185,7 @@ ${MARK}
 </head>
 <body>
 <header>
-<p class="brand">${LOGO}strayload</p>
+<p class="brand">${LOGO}seesby</p>
 <h1>${esc(title, 200)}</h1>
 <p class="meta">${dates.length > 1 ? `Scanned from ${dates[0]} to ${dates.at(-1)}` : `Scanned on ${dates[0]}`}${by ? `. Prepared by ${esc(by, 120)}` : ''}</p>
 </header>
@@ -202,7 +203,7 @@ ${accepted.length ? `<section><h2>Accepted warnings</h2><p>Someone read these an
 <section class="own"><h2>By OWASP area</h2><p>From the OWASP Top 10 for Agentic Applications (2026). The other areas cannot be seen in settings, so they were not checked.</p>${table(['Area', 'Problems found'], areas.map(([id, n]) => [`<td>${id} ${OWASP[id]}</td>`, `<td class="n">${n}</td>`]))}</section>
 <section><h2>What this does not cover</h2><ul>${unread.map((u) => `<li>${u}</li>`).join('')}</ul></section>
 </main>
-<footer>Made with Strayload ${VERSION}. Values that look like secrets are left out. This page still names files, tools and weak spots, so share it with care.</footer>
+<footer>Made with Seesby ${VERSION}. Values that look like secrets are left out. This page still names files, tools and weak spots, so share it with care.</footer>
 </body>
 </html>
 `;

@@ -35,7 +35,7 @@ async function checkOne(item, { home, pathVar, net, timeout, problem }) {
     if (d.url) {
       if (d.transport === 'sse') return skip('It uses the old SSE transport, which is not supported.');
       const url = publicUrl(d.url);
-      if (!url) return skip('Its address holds a variable or a credential, and Strayload never sends those.');
+      if (!url) return skip('Its address holds a variable or a credential, and Seesby never sends those.');
       transport = httpTransport(url, { timeout });
     } else if (d.command) {
       if (problem) return skip(problem);

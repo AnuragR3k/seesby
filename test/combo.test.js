@@ -22,7 +22,7 @@ const GITHUB = { command: 'docker', args: ['run', '-i', '--rm', '-e', 'GITHUB_PE
 const powers = (cfg) => serverPowers(mcpServerItems({ x: cfg }, { client: 'cursor', scope: 'user', source: 'f' })[0]);
 
 function fixture(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'strayload-')));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
   const home = path.join(root, 'home');
   const proj = path.join(root, 'proj');
@@ -142,7 +142,7 @@ test('can be accepted, and comes back when another server joins', (t) => {
   assert.equal(combos().length, 1);
 });
 
-test('strayload check reports a pull request that completes the three', (t) => {
+test('seesby check reports a pull request that completes the three', (t) => {
   const { proj, write } = fixture(t);
   const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd: proj, stdio: 'pipe' });
   git('init', '-q');
@@ -164,7 +164,7 @@ test('shown in the text, the JSON and the page for a customer', (t) => {
   const text = toText(r, { verbose: true, width: 400 });
   assert.match(text, /SL070 One agent can read private data/);
   assert.match(text, /\(reads text from strangers, can send data out\)/);
-  assert.match(text, /\(not known to Strayload\)/);
+  assert.match(text, /\(not known to Seesby\)/);
   assert.ok(!text.includes('\u001b'));
   const json = toJson(r);
   assert.deepEqual(JSON.parse(json).items.find((i) => i.name === 'odd').powers, null);

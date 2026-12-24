@@ -1,4 +1,4 @@
-// strayload check: what a change to a repository gives to agents. Both commits are
+// seesby check: what a change to a repository gives to agents. Both commits are
 // written to a temporary folder, one after the other in the same place, and scanned
 // with an empty home folder. Only git is started, and nothing from the repository runs.
 import { execFileSync } from 'node:child_process';
@@ -23,7 +23,7 @@ function run(args, { cwd, env = {}, input } = {}) {
   try {
     return execFileSync('git', args, { cwd, input, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'pipe'], env: { ...clean, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_LFS_SKIP_SMUDGE: '1', ...env } }).trim();
   } catch (e) {
-    if (e.code === 'ENOENT') throw new CheckError('strayload check needs git, which was not found.');
+    if (e.code === 'ENOENT') throw new CheckError('seesby check needs git, which was not found.');
     throw new CheckError(`git ${args[0]} failed: ${String(e.stderr || e.message).trim()}`);
   }
 }
@@ -91,7 +91,7 @@ export function check({ cwd = process.cwd(), base, event } = {}) {
   const top = run(['rev-parse', '--show-toplevel'], { cwd });
   const gitDir = run(['rev-parse', '--absolute-git-dir'], { cwd });
   const found = findBase(top, { base, event });
-  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'strayload-check-')));
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-check-')));
   try {
     const home = path.join(tmp, 'home');
     const repo = path.join(tmp, 'repo');

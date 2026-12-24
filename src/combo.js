@@ -48,7 +48,7 @@ function hostOf(url) {
   }
 }
 
-/** What a server lets an agent do, or null when Strayload does not know it. */
+/** What a server lets an agent do, or null when Seesby does not know it. */
 export function serverPowers(item) {
   const d = item.details;
   const words = d.command ? [d.command, ...d.args.map((a, i) => (d.args[i - 1] === '-m' ? a.replace(/_/g, '-') : a))] : [];
@@ -65,7 +65,7 @@ export function serverPowers(item) {
 }
 
 const SAY = { private: 'reads private data', outside: 'reads text from strangers', send: 'can send data out' };
-export const powerText = (powers) => (powers === null ? 'not known to Strayload' : powers.length ? powers.map((p) => SAY[p]).join(', ') : 'none of the three risky powers');
+export const powerText = (powers) => (powers === null ? 'not known to Seesby' : powers.length ? powers.map((p) => SAY[p]).join(', ') : 'none of the three risky powers');
 
 /**
  * Whether a server is off in a folder (null: everywhere). Claude Code keeps this in

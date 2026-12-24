@@ -605,7 +605,7 @@ class Page {
     this.raf = requestAnimationFrame(step);
   }
   copy = async () => {
-    const text = 'npx strayload scan';
+    const text = 'npx seesby scan';
     let ok = false;
     try {
       await navigator.clipboard.writeText(text);

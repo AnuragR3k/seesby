@@ -67,7 +67,7 @@ const Meet = () => {
       <Stage bg={BLUE} line={WHITE}>
         <Put x={mix(-300, 930, t)} y={FLOOR + hop(t, 240)} s={1.7} sy={1 - Math.sin(Math.PI * ease(f, 26, 36)) * 0.12}><Dog bark={during(f, 44, 74)} /></Put>
       </Stage>
-      <Tell from={16} to={999} color={WHITE}>So Robo got a watchdog. Its name is Strayload.</Tell>
+      <Tell from={16} to={999} color={WHITE}>So Robo got a watchdog. Its name is Seesby.</Tell>
     </>
   );
 };
@@ -91,7 +91,7 @@ const Look = () => {
         <rect x="420" y={FLOOR - 250} width="1420" height="10" fill={INK} />
         <Put x={x} y={FLOOR} s={0.62}><Dog sniff={-0.45 * during(f, 24, 158)} wag={1} /></Put>
       </Stage>
-      <Typed>strayload scan</Typed>
+      <Typed>seesby scan</Typed>
       <Tell from={10} to={124}>First, it looks at every toy and tells you its name.</Tell>
       <Tell from={128} to={999}>It only looks. It never switches a toy on.</Tell>
     </>
@@ -112,7 +112,7 @@ const Risky = () => {
         </Put>
         <Say x={770} y={400} w={560} t={pop(f, 34) * (1 - ease(f, 116, 124))}>This one has no lock!</Say>
       </Stage>
-      <Typed at={4}>strayload scan</Typed>
+      <Typed at={4}>seesby scan</Typed>
       <Tell from={8} to={100}>If a toy looks risky, the dog barks.</Tell>
       <Tell from={104} to={999}>Then it tells you how to make the toy safe.</Tell>
     </>
@@ -139,7 +139,7 @@ const Remember = () => {
           );
         })}
       </Stage>
-      <Typed at={8}>strayload approve</Typed>
+      <Typed at={8}>seesby approve</Typed>
       <Tell from={8} to={100}>You say yes to the toys you know. The dog remembers them.</Tell>
       <Tell from={104} to={999} color={ink}>If a toy changes in the night, the dog tells you.</Tell>
     </>
@@ -158,7 +158,7 @@ const Hush = () => {
         <Put x={1530} y={FLOOR}><Robo wave={during(f, 66, 130)} look={-1} /></Put>
         <Say x={1360} y={360} w={430} t={pop(f, 62) * (1 - ease(f, 184, 192))} side={-1} ink={WHITE} paper={BLUE}>That one's OK!</Say>
       </Stage>
-      <Typed at={8}>strayload accept</Typed>
+      <Typed at={8}>seesby accept</Typed>
       <Tell from={6} to={94}>Already know that this toy squeaks? Just say so.</Tell>
       <Tell from={98} to={999}>The dog stops barking about it, until something changes.</Tell>
     </>
@@ -184,7 +184,7 @@ const Compare = () => {
         <Put x={950} y={FLOOR} s={1.02} sx={Math.sin(f / 13) > 0 || f > 84 ? 1 : -1}><Dog bark={during(f, 92, 140)} /></Put>
         <Put x={1800} y={FLOOR - 214} s={flag}><rect x="-6" y="-330" width="12" height="330" fill={INK} /><path d="M-6 -330H-190L-150 -275L-190 -220H-6Z" fill={BLUE} /><text x="-84" y="-258" textAnchor="middle" fontFamily={SANS} fontWeight={650} fontSize="46" fill={WHITE}>Stop</text></Put>
       </Stage>
-      <Typed at={8}>strayload check</Typed>
+      <Typed at={8}>seesby check</Typed>
       <Tell from={8} to={130}>A friend sends a new box. The dog looks for what is different from the old one.</Tell>
       <Tell from={134} to={999}>On GitHub, it can do that by itself, every time.</Tell>
     </>
@@ -205,7 +205,7 @@ const Glass = () => {
         <Say x={1265} y={500} w={330} t={pop(f, 70) * (1 - ease(f, 128, 136))}>I read notes!</Say>
         <Say x={1265} y={500} w={350} t={pop(f, 150)} ink={WHITE} paper={BLUE}>I read secrets!</Say>
       </Stage>
-      <Typed at={8} note="Toys on your own computer: Linux only for now">strayload scan --live</Typed>
+      <Typed at={8} note="Toys on your own computer: Linux only for now">seesby scan --live</Typed>
       <Tell from={8} to={126} color={WHITE}>Some toys can talk. The dog asks what they do, from behind safe glass.</Tell>
       <Tell from={130} to={999} color={WHITE}>If the answer changes, you hear about it.</Tell>
     </>
@@ -225,7 +225,7 @@ const Rules = () => {
           {SIGNS.map((t, i) => <g key={t} opacity={ease(f, 26 + i * 12, 34 + i * 12)}><path d={`M-370 ${-374 + i * 96}l24 -42l24 42Z`} fill={INK} /><text x="-290" y={-374 + i * 96} fontFamily={SANS} fontWeight={500} fontSize="52" letterSpacing="-1" fill={INK}>{t}</text></g>)}
         </Put>
       </Stage>
-      <Typed at={8}>strayload rules</Typed>
+      <Typed at={8}>seesby rules</Typed>
       <Tell from={6} to={999}>How does it know? It has a list of warning signs, and anyone can read it.</Tell>
     </>
   );
@@ -245,7 +245,7 @@ const Report = () => {
         </Put>
         <Put x={1560} y={FLOOR} s={1.22}><Robo wave={during(f, 62, 128)} look={-1} /></Put>
       </Stage>
-      <Typed at={6}>strayload report</Typed>
+      <Typed at={6}>seesby report</Typed>
       <Tell from={6} to={999}>Last, it makes a neat page that you can show to the grown-ups.</Tell>
     </>
   );
@@ -278,8 +278,8 @@ const End = () => {
         <Put x={1480} y={FLOOR + 40} s={1.75} sx={-1}><Dog line={WHITE} bark={during(f, 58, 76)} /></Put>
         <g transform="translate(120 250) scale(5.2)" fill={WHITE}><rect x="2" y="8" width="5" height="18" opacity=".5" /><rect x="11.5" y="2" width="5" height="18" /><rect x="21" y="8" width="5" height="18" opacity=".5" /></g>
       </Stage>
-      <div style={{ position: "absolute", left: 116, top: 420, fontFamily: SANS, fontWeight: 650, fontSize: 190, letterSpacing: "-0.055em", lineHeight: 1, color: WHITE, opacity: ease(f, 6, 18) }}>Strayload</div>
-      <div style={{ position: "absolute", left: 122, top: 650, background: BLUE, color: WHITE, fontFamily: MONO, fontWeight: 500, fontSize: 50, padding: "22px 34px", opacity: ease(f, 24, 34) }}>npx strayload scan</div>
+      <div style={{ position: "absolute", left: 116, top: 420, fontFamily: SANS, fontWeight: 650, fontSize: 190, letterSpacing: "-0.055em", lineHeight: 1, color: WHITE, opacity: ease(f, 6, 18) }}>Seesby</div>
+      <div style={{ position: "absolute", left: 122, top: 650, background: BLUE, color: WHITE, fontFamily: MONO, fontWeight: 500, fontSize: 50, padding: "22px 34px", opacity: ease(f, 24, 34) }}>npx seesby scan</div>
       <Tell from={34} to={999} color={WHITE}>Know what is in the box.</Tell>
     </>
   );

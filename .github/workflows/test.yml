@@ -33,9 +33,9 @@ jobs:
         shell: bash
         run: |
           npm pack
-          npm install --global ./strayload-*.tgz
-          strayload --version
-          strayload scan --no-save
+          npm install --global ./seesby-*.tgz
+          seesby --version
+          seesby scan --no-save
   agents:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

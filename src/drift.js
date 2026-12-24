@@ -21,7 +21,7 @@ export function loadState(file) {
     if (e.code === 'ENOENT') return null;
   }
   if (s?.version === VERSION && s.items && typeof s.items === 'object') return s;
-  throw new StateError(`${s?.version > VERSION ? 'A newer Strayload saved' : 'Strayload cannot read'} ${file}, so it cannot tell what changed. ${s?.version > VERSION ? 'Update Strayload.' : 'Restore the file, or delete it to start over. Starting over approves everything that is there now.'}`);
+  throw new StateError(`${s?.version > VERSION ? 'A newer Seesby saved' : 'Seesby cannot read'} ${file}, so it cannot tell what changed. ${s?.version > VERSION ? 'Update Seesby.' : 'Restore the file, or delete it to start over. Starting over approves everything that is there now.'}`);
 }
 
 export function writeState(file, state) {

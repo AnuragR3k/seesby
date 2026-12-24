@@ -11,7 +11,7 @@ import { evaluate } from '../src/live/index.js';
 import { toText } from '../src/report.js';
 
 function fixture(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'strayload-')));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, 'home');
   const proj = path.join(root, 'proj');
@@ -124,7 +124,7 @@ test('live changes wait for approval too', () => {
 
 test('the approve command', (t) => {
   const { home, proj, skill } = fixture(t);
-  const bin = fileURLToPath(new URL('../bin/strayload.js', import.meta.url));
+  const bin = fileURLToPath(new URL('../bin/seesby.js', import.meta.url));
   const cli = (...a) => spawnSync(process.execPath, [bin, ...a], { cwd: proj, env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home }, encoding: 'utf8' });
   assert.match(cli('approve').stdout, /scan first/);
   cli('scan');

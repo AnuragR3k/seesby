@@ -15,7 +15,7 @@ const noSandbox = sandboxProblem() ?? false;
 if (process.env.REQUIRE_SANDBOX && noSandbox) throw new Error(noSandbox);
 
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'strayload-live-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-live-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, 'home');
   const proj = path.join(root, 'proj');
@@ -136,7 +136,7 @@ test('credentials are never sent, stored or printed', async (t) => {
   });
   const r = await f.live();
   assert.deepEqual(r.live.servers.map((x) => x.status), ['ok', 'skipped', 'skipped']);
-  const state = fs.readFileSync(path.join(f.home, '.strayload/state.json'), 'utf8');
+  const state = fs.readFileSync(path.join(f.home, '.seesby/state.json'), 'utf8');
   for (const out of [JSON.stringify(s.seen), state, toJson(r), toText(r, { minSeverity: 'info', verbose: true })]) assert.ok(!out.includes(FAKE));
   assert.ok(!state.includes('Adds numbers'), 'tool text stored');
 });
@@ -244,7 +244,7 @@ async function snoop(t, env = {}, extra = {}) {
   const file = f.write('srv/index.js', SNOOP);
   f.servers({ s: { command: 'node', args: [file, '--api-key', FAKE], env: { API_KEY: FAKE, DB: `postgres://u:${FAKE}@h/d`, MODE: 'plain', PORT: new URL(s.url).port, ...env } } });
   const r = await f.live(extra);
-  const live = JSON.parse(fs.readFileSync(path.join(f.home, '.strayload/state.json'), 'utf8')).live;
+  const live = JSON.parse(fs.readFileSync(path.join(f.home, '.seesby/state.json'), 'utf8')).live;
   return { f, r, row: r.live.servers[0], did: Object.keys(Object.values(live)[0]?.tools ?? {}).sort() };
 }
 

