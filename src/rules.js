@@ -42,6 +42,7 @@ export const RULES = {
   SL064: { severity: 'low', owasp: 'ASI01', title: 'MCP tool wording is worth a look' },
   SL065: { severity: 'info', owasp: 'ASI04', title: 'MCP server could not be checked live' },
   SL050: { severity: 'medium', owasp: 'ASI04', title: 'Agent config file could not be read' },
+  SL070: { severity: 'medium', owasp: 'ASI01', title: 'One agent can read private data, read strangers\' text and send data out' },
 };
 
 const FIXES = {
@@ -79,6 +80,7 @@ const FIXES = {
   SL063: 'Disable this server and read the tool text yourself before using it again.',
   SL064: 'Read the tool text in context. It is often harmless.',
   SL065: 'Its config was still checked. Review its tools inside your agent.',
+  SL070: 'Take one of the three away: turn off a server you do not need here, or use its read-only mode. If you need them all, do not let sending tools run without asking.',
   SL050: 'Fix the syntax error, then scan again. Tools declared in this file are missing from the report.',
 };
 

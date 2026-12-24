@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- New rule SL070 warns when the MCP servers of one agent can, together, read private
+  data, read text strangers wrote and send data out. With all three, an order hidden in
+  a web page can make the agent send your data away. The warning names the server behind
+  each one. It knows about 40 popular servers and says which of yours it does not know.
+- `--verbose` and `--json` show what each known server lets an agent do.
+
 ## 0.7.1
 
 - A damaged saved scan now stops the scan with a message. Before, it counted as a

@@ -27,11 +27,10 @@ export function collectClaudeCode({ home, projects, platform, folders }) {
     for (const [proj, p] of Object.entries(mainCfg.projects ?? {})) {
       if (!p || typeof p !== 'object') continue;
       out.items.push(...mcpServerItems(p.mcpServers, { client: CLIENT, scope: 'local', project: proj, source: mainCfgPath }));
-      if (Array.isArray(p.allowedTools) && p.allowedTools.length) {
-        out.settings.push({
-          client: CLIENT, scope: 'local', project: proj, source: mainCfgPath,
-          data: { permissions: { allow: p.allowedTools } },
-        });
+      const allow = Array.isArray(p.allowedTools) && p.allowedTools.length ? p.allowedTools : null;
+      const off = Object.fromEntries(['disabledMcpServers', 'disabledMcpjsonServers'].filter((k) => Array.isArray(p[k]) && p[k].length).map((k) => [k, p[k]]));
+      if (allow || Object.keys(off).length) {
+        out.settings.push({ client: CLIENT, scope: 'local', project: proj, source: mainCfgPath, data: { ...(allow ? { permissions: { allow } } : {}), ...off } });
       }
     }
   }

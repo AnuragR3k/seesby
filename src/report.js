@@ -1,6 +1,7 @@
 import { tilde, cleanName, shortName } from './util.js';
 import { canAccept } from './accept.js';
 import { redact, redactArgs } from './rules.js';
+import { powerText, serverPowers } from './combo.js';
 
 /** Public view of an item: no env/header values, no file contents. */
 export function publicItem(it) {
@@ -15,6 +16,7 @@ export function publicItem(it) {
       envKeys: Object.keys(d.env ?? {}),
       headerKeys: Object.keys(d.headers ?? {}),
       disabled: d.disabled,
+      powers: serverPowers(it),
     });
   } else if (it.kind === 'hook') {
     Object.assign(out, { event: d.event, matcher: d.matcher, command: d.command ? redact(d.command) : null, scripts: Object.keys(it.files ?? {}) });
@@ -152,7 +154,7 @@ export function toText(result, { color = false, minSeverity = 'low', verbose = f
       if (it.kind === 'mcp-server') {
         const d = it.details;
         what = d.url ? safeUrl(d.url) : [d.command, ...redactArgs(d.args ?? [])].filter(Boolean).join(' ');
-        if (d.disabled) what += ' (disabled)';
+        what += d.disabled ? ' (disabled)' : ` (${powerText(serverPowers(it))})`;
       }
       lines.push(`  ${clientName(it.client)}, ${it.scope}${folder}: ${plural(it.kind, 1)} ${bold(clean(shortName(it.name)))}${what ? '  ' + clean(what) : ''}`);
     }

@@ -239,6 +239,8 @@ It flags:
 - downloads piped into a shell, in skills, their scripts, instruction files and
   the scripts hooks run
 - hidden characters that an agent can read and you cannot
+- servers that are fine alone and risky together: one agent that can read private
+  data, read text strangers wrote, and send data out
 
 Each rule maps to the OWASP Top 10 for Agentic Applications.
 
@@ -282,6 +284,10 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
   files matched by `claudeMdExcludes`.
 - Anything that can write to your home folder, agents included, can run `approve`
   or edit the baseline.
+- The check for servers that are risky together knows about 40 popular ones, by package
+  or address. It lists the others as not known, and never guesses. It counts what servers
+  add, not what the agent can do by itself, such as reading your project. It does not
+  look at which single tools you switched off.
 - Text rules are pattern matches: they miss things and raise false alarms.
 - `check` does not look inside submodules, or download plugins a marketplace file
   takes from another repository. In a published plugin it follows scripts in the

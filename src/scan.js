@@ -12,6 +12,7 @@ import { collectPublished } from './collectors/published.js';
 import { withServerScripts } from './inventory.js';
 import { findFolders } from './instructions.js';
 import { checkItem, checkSettings, finding, SEVERITIES } from './rules.js';
+import { checkCombos } from './combo.js';
 import { loadState, saveState, diff } from './drift.js';
 import { findingKey, splitAccepted } from './accept.js';
 import { checkServers, evaluate } from './live/index.js';
@@ -101,6 +102,7 @@ function report({ home, projects, cut, parts, items }, opts, liveResults) {
   const all = [
     ...settings.flatMap(keyed(checkSettings)),
     ...items.flatMap(keyed(checkItem)),
+    ...checkCombos(items, settings).map(([f, about]) => (keys.set(f, findingKey(f, about)), f)),
     ...parts.flatMap((p) => p.unreadable).map((u) => finding('SL050', u, 'The file has a syntax error, so its contents were not checked.')),
   ];
 
