@@ -9,6 +9,7 @@ import { check, blocking, CheckError } from '../src/check.js';
 import { checkJson, checkText } from '../src/check-report.js';
 import { toJson, toText } from '../src/report.js';
 import { checkSarif, scanSarif } from '../src/sarif.js';
+import { runFix } from '../src/fix.js';
 import { VERSION, cleanName, shortName, tilde } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
 
@@ -21,6 +22,7 @@ Usage:
   seesby scan [options]
   seesby approve [name...]
   seesby accept [<rule> [name...]]
+  seesby fix [<rule> [name...]] [--write]
   seesby check [--base <commit>]
   seesby report [scan.json...] [--for <name>] [--by <name>]
   seesby rules
@@ -35,6 +37,11 @@ seesby approve accepts what the last scan showed, or only the items you name.
 seesby accept hides a warning you have read, such as: accept SL010 my-server.
 It comes back when what it is about changes. Without a rule it lists what you
 accepted. It does not hide changes: those need approve.
+
+seesby fix shows how it would repair the problems that have one safe answer, such
+as a permission check that is switched off, and changes nothing. With --write it
+makes those changes in your own settings and the current project, and keeps a
+backup. Everything else needs a person.
 
 seesby report writes a page you can print or hand to someone, from a new scan or
 from files made with scan --json, such as one per developer.
@@ -66,6 +73,7 @@ Options:
   --reason <text>      accept: why this is fine, for your own list
   --for, --by <name>   report: who it is for, and who made it
   --out <file>         report: where to write it (default: seesby-report.html)
+  --write              fix: make the changes instead of only showing them
   --undo               accept: show this warning again
   --no-color           Plain output
   --version            Print the version
@@ -94,16 +102,18 @@ function parseArgs(argv) {
       o[a.slice(2)] = argv[++i];
       if (!o[a.slice(2)]) throw new Error(`${a} needs a value`);
     } else if (a === '--undo') o.undo = true;
+    else if (a === '--write') o.write = true;
     else if (a === '--reason') {
       o.reason = argv[++i];
       if (!o.reason) throw new Error('--reason needs a text');
     } else if (a === '--no-color') o.noColor = true;
     else if (!a.startsWith('-') && !o.cmd) o.cmd = a;
-    else if (!a.startsWith('-') && ['approve', 'accept', 'report'].includes(o.cmd)) o.names.push(a);
+    else if (!a.startsWith('-') && ['approve', 'accept', 'fix', 'report'].includes(o.cmd)) o.names.push(a);
     else throw new Error(`Unknown option: ${a}`);
   }
   if (o.sarif && o.json) throw new Error('Use --sarif or --json, not both');
   if (o.sarif && !['scan', 'check'].includes(o.cmd)) throw new Error('--sarif only works with scan and check');
+  if (o.write && o.cmd !== 'fix') throw new Error('--write only works with fix');
   if ((o.undo || o.reason) && o.cmd !== 'accept') throw new Error('--undo and --reason only work with accept');
   if ((o.for || o.by || o.out) && o.cmd !== 'report') throw new Error('--for, --by and --out only work with report');
   if (o.undo && !o.names.length) throw new Error('--undo needs a rule, such as: accept --undo SL010 my-server');
@@ -224,6 +234,7 @@ async function main() {
   }
   if (o.cmd === 'approve') return runApprove(o.names);
   if (o.cmd === 'accept') return runAccept(o);
+  if (o.cmd === 'fix') return runFix({ ...o, command: COMMAND });
   if (o.cmd === 'report') return runReport(o);
   if (o.cmd === 'check') return runCheck(o);
   if (o.cmd !== 'scan') {

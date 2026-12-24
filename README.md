@@ -88,6 +88,35 @@ scan says how many are hidden, `accept` alone lists them, and `accept --undo` br
 one back. Changes, unreadable files and live checks cannot be accepted, and
 `seesby check` does not use your list.
 
+## Repairing the simple ones
+
+Some problems have one safe answer. See what Seesby would change, then let it:
+
+```bash
+npx seesby fix
+npx seesby fix --write
+```
+
+Without `--write` nothing is changed. It only makes settings stricter:
+
+| Rule | What it does |
+|---|---|
+| SL001 | Takes bypass modes back to normal: Claude Code, Codex (when approvals and sandbox are both off), Copilot CLI, Cursor's command line, Devin, VS Code |
+| SL002 | Removes `skipDangerousModePermissionPrompt` (Claude Code) |
+| SL004 | Turns off `enableAllProjectMcpServers` (Claude Code), turns folder trust back on (Gemini CLI, VS Code) |
+| SL009 | Removes `"trust": true` from a server (Gemini CLI) |
+
+Everything else, such as secrets, versions and allow rules, needs a person: read the Fix
+line in the scan. Warnings you accepted are left alone.
+
+It changes your own settings and the current folder; add another with `--project <dir>`.
+Name a rule, and an item or file, to do less, such as `fix SL009 my-server`. Comments,
+order and spacing stay as they are. A file is refused if Seesby is not sure of the
+result, if it holds the same setting twice, if it is a link that leads out of its project
+or home folder, or if your organization manages it. The old file is first copied to
+`~/.seesby/backups`, and the command to put it back is printed. That copy may hold
+secrets, so only you can read it. Delete it when all is well.
+
 ## A report for someone else
 
 ```bash
@@ -275,13 +304,16 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 ## Safety
 
 - Without `--live` a scan only reads files: no servers started, no network requests.
+- Only `fix --write` changes your settings, and only the lines it shows you. `scan`,
+  `check` and plain `fix` never do.
 - `check` starts `git` to read the two commits into a temporary folder, which it
   deletes afterwards.
 - It never runs a skill or calls an MCP tool.
 - Detected secrets are redacted. Detection is pattern-based, so check `--json`
   output before sharing it.
 - The baseline in `~/.seesby/state.json` holds names, paths and hashes, not
-  config values or tool text.
+  config values or tool text. Backups made by `fix --write` are whole files, kept in
+  `~/.seesby/backups` for your user only.
 
 ## Limits
 
@@ -323,8 +355,9 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 
 ## Remove it
 
-Delete `~/.seesby`. Seesby writes nothing else. If you used it when it was called
-Strayload, delete `~/.strayload` too.
+Delete `~/.seesby`, backups included. Seesby writes nothing else, apart from a file you
+ask for with `report` and the settings you repair with `fix --write`. If you used it
+when it was called Strayload, delete `~/.strayload` too.
 
 ## Develop
 

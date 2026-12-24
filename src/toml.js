@@ -6,7 +6,8 @@ import { readText } from './util.js';
 // No prototype: a key may be called __proto__.
 const table = () => Object.create(null);
 
-export function parseToml(text) {
+/** note: called with { header, array, keys, line } for each table and { keys, line } for each value. */
+export function parseToml(text, note = () => {}) {
   const root = table();
   let current = root;
   const lines = text.split(/\r?\n/);
@@ -18,6 +19,7 @@ export function parseToml(text) {
     const arrTable = line.match(/^\[\[(.+)\]\]$/);
     if (arrTable) {
       const keys = splitKey(arrTable[1]);
+      note({ header: true, array: true, keys, line: i });
       const parent = ensurePath(root, keys.slice(0, -1));
       const last = keys[keys.length - 1];
       if (!Array.isArray(parent[last])) parent[last] = [];
@@ -29,13 +31,16 @@ export function parseToml(text) {
 
     const header = line.match(/^\[(.+)\]$/);
     if (header) {
-      current = ensurePath(root, splitKey(header[1]));
+      const keys = splitKey(header[1]);
+      note({ header: true, keys, line: i });
+      current = ensurePath(root, keys);
       continue;
     }
 
     const eq = findTopLevel(line, '=');
     if (eq === -1) continue;
     const keys = splitKey(line.slice(0, eq));
+    note({ keys, line: i });
     let rest = line.slice(eq + 1).trim();
 
     // Multi-line arrays and strings.
@@ -55,6 +60,9 @@ export function parseToml(text) {
   }
   return JSON.parse(JSON.stringify(root)); // plain objects again, with __proto__ as an ordinary key
 }
+
+/** Where the value on a line starts, or -1. */
+export const valueStart = (line) => findTopLevel(line, '=') + 1 || -1;
 
 function needsMore(s) {
   if (s.startsWith('"""')) return !(s.length > 3 && s.slice(3).includes('"""'));

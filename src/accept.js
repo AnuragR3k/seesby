@@ -11,7 +11,7 @@ export const needsApprove = (rule) => /^SL0(3\d|6[0-2])$/.test(rule);
 export const canAccept = (rule) => !NOT_HERE.test(rule);
 
 const object = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
-const place = (f) => `${f.client}:${f.source ?? ''}${f.item ? `:${f.item}` : ''}`;
+export const place = (f) => `${f.client}:${f.source ?? ''}${f.item ? `:${f.item}` : ''}`;
 
 /**
  * What one finding is about, as a hash. about: the item, or the settings, it was
@@ -49,6 +49,12 @@ export function listAccepted(file) {
   return state && Object.values(object(state.accepted));
 }
 
+/** Whether a person means this finding by name: its item, its file, or the two together. */
+export function isCalled(f, name, home) {
+  const item = f.item?.slice(f.item.indexOf(':') + 1);
+  return [place(f), f.source, f.source && tilde(f.source, home), ...(f.item ? [f.item, item, shortName(item)] : [])].includes(name) || !!item?.endsWith(`/${name}`);
+}
+
 /**
  * Accept warnings the last scan showed, or with undo, show accepted ones again.
  * Nothing is read again. Returns { done, unknown, unclear: [{ name, places }] }, or
@@ -61,15 +67,11 @@ export function accept(file, rule, names = [], { undo = false, reason, home, now
   state.accepted = object(state.accepted);
   const from = undo ? state.accepted : state.findings;
   const all = Object.entries(from).filter(([, f]) => f.rule === rule);
-  const called = (f, name) => {
-    const item = f.item?.slice(f.item.indexOf(':') + 1);
-    return [place(f), f.source, f.source && tilde(f.source, home), ...(f.item ? [f.item, item, shortName(item)] : [])].includes(name) || !!item?.endsWith(`/${name}`);
-  };
   const unknown = [];
   const unclear = [];
   const picked = new Map();
   for (const name of names.length ? names : [null]) {
-    const found = all.filter(([, f]) => name === null || called(f, name));
+    const found = all.filter(([, f]) => name === null || isCalled(f, name, home));
     const places = [...new Set(found.map(([, f]) => place(f)))];
     if (!found.length) unknown.push(name);
     else if (places.length > 1) unclear.push({ name, places });

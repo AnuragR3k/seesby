@@ -5,6 +5,12 @@
 - `seesby scan --sarif` and `seesby check --sarif` print SARIF, so problems can show in
   GitHub's Security tab. The GitHub Action has a new `sarif` input: a file to write it to.
   The Action still downloads nothing and needs no token; uploading is a step of its own.
+- New `seesby fix` shows how it would repair problems with one safe answer: bypass modes,
+  the hidden warning for dangerous mode, trust in every repository, and `"trust": true` on
+  a Gemini server. `seesby fix --write` makes the changes, keeps comments and formatting,
+  and saves a backup first. Everything else still needs a person.
+- A JSON settings file that starts with a BOM, as some Windows editors write, is now read.
+  Before, it was reported as broken.
 
 ## 0.8.0
 

@@ -23,13 +23,19 @@ export function readJson(file) {
   const text = readText(file);
   if (text == null) return null;
   try {
-    return JSON.parse(text);
+    return parseJson(text);
   } catch {
-    try {
-      return JSON.parse(stripJsonc(text));
-    } catch {
-      return { __parseError: true };
-    }
+    return { __parseError: true };
+  }
+}
+
+/** The same for text. Windows editors may put a BOM first. Throws if it is broken. */
+export function parseJson(text) {
+  const t = text.replace(/^\uFEFF/, '');
+  try {
+    return JSON.parse(t);
+  } catch {
+    return JSON.parse(stripJsonc(t));
   }
 }
 
