@@ -67,6 +67,7 @@ environment, set it for that command, or take the setting out again.
 npx seesby vet @playwright/mcp
 npx seesby vet "uvx mcp-server-fetch"
 npx seesby vet github.com/owner/repo
+npx seesby vet ./node_modules/example-mcp
 ```
 
 `vet` looks at an npm or PyPI package, a GitHub repository or a folder before it gets on
@@ -79,9 +80,16 @@ Nothing is installed or started. It tells you:
 - if it is very new, hardly used, dropped by its makers, or published by somebody new
 - which skills, plugins, servers and hooks it gives your agents
 
-For folders and GitHub repositories, Seesby only checks files that agents load.
-If it recognizes none, it reports insufficient coverage. A partial check means
-some folders were skipped. Neither result certifies the rest of the code.
+For a local npm or Python package, point `vet` at the package root. Seesby
+checks agent files, supported source files, npm install commands and Python
+startup files offline. JSON reports include `about.codeRead`, `about.codeSkipped`
+and `about.notOpened`. Local reads are limited to 40 MiB per file and 128 MiB
+per package. A partial check means some files or folders were skipped.
+
+Local checks exclude compiled binaries, nested dependencies and online
+advisories. For other folders and GitHub URLs, Seesby checks agent files only.
+If it finds neither agent files nor readable package code, it reports
+insufficient coverage. Use a registry package name to check advisories.
 
 Recognized installer examples in documentation and help text are informational
 (SL043). Use `--all` to see their locations. A direct instruction to pipe a
