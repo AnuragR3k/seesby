@@ -3,6 +3,7 @@
 // an agent writes and starts can still do anything that the user can.
 import fs from 'node:fs';
 import path from 'node:path';
+import { BOMB, danger, dangerTogether } from './guard-danger.js';
 import { PIPE_TO_SHELL } from './text.js';
 import { commands, innerCode, programs } from './shell-words.js';
 import { cleanName, tilde } from './util.js';
@@ -31,7 +32,7 @@ const KEYS = [
   [/(^|\/)(\.password-store|keyrings|Library\/Keychains)(\/|$)/i, 'your password store'],
   [/(^|\/)(Login Data|logins\.json|key4\.db|Cookies|cookies\.sqlite)$/i, 'the passwords or cookies of a browser'],
   [/(^|\/)\.(claude\/\.credentials|codex\/auth|gemini\/oauth_creds)\.json$/i, 'the sign-in of an AI agent'],
-  [/(^|\/)etc\/(shadow|gshadow|sudoers)$/i, 'the passwords of this computer'],
+  [/(^|\/)etc\/(shadow|gshadow|sudoers(\.d\/[^/]+)?)$/i, 'the passwords of this computer'],
   [/\.(kdbx|p12|pfx|jks|keystore)$/i, 'a store of keys or passwords'],
 ];
 // A .env in a project often has to be read, so a person decides.
@@ -163,6 +164,17 @@ function judgeProgram({ name, args }, cmd, place) {
   return null;
 }
 
+/** What cannot be taken back, in words of the guard. */
+const said = (d) => (d?.stop ? deny(d.stop) : d?.ask ? ask(`${d.ask} Allow it only if you want that.`) : null);
+function judgeDanger(program, cmd, place) {
+  const home = slashes(place.home).replace(/\/+$/, '');
+  const inHome = (word) => {
+    const p = slashes(resolve(word.replace(/[\\/]+\*+$/, ''), place)).replace(/\/+$/, '');
+    return p.startsWith(`${home}/`) ? p.slice(home.length + 1) : null;
+  };
+  return said(danger(program, cmd, { isWhole: (w) => isWhole(w, place), inHome }));
+}
+
 function judgeFiles({ name, args }, cmd, place) {
   const text = TEXT_AFTER[name]?.test(args.find((a) => !a.startsWith('-')) ?? '') && !args.some((a) => /^(-F|--(file|body-file|notes-file)(=.*)?)$/.test(a));
   const out = [...cmd.from.map((f) => openFile(f, false, place)), ...cmd.to.map((f) => openFile(f, true, place))];
@@ -219,6 +231,8 @@ export function judgeCommand(text, place, depth = 0) {
     } else if (saved.size && programs(c).some((p) => STDIN_CODE.test(p.name) && p.args.some((a) => saved.has(a) || saved.has(a.replace(/^\.\//, ''))))) out.push(unread);
     else if (saved.size && c.words.some((w) => /^\.?\//.test(w) && (saved.has(w) || saved.has(w.replace(/^\.\//, ''))) && programs(c).some((p) => p.name === w.split('/').pop()))) out.push(unread);
   });
+  out.push(said(dangerTogether(run, programs)));
+  if (BOMB.test(text) && run.some((c) => c.words[0] === text.match(BOMB)[1])) out.push(deny('this freezes the computer.'));
   let here = place;
   let key = null; // a key file read earlier in the pipe
   for (const cmd of run) {
@@ -231,7 +245,7 @@ export function judgeCommand(text, place, depth = 0) {
       if (!/^ssh\s/.test(v) && !NAMES_KEY.test(w) && fileKind(v, here)?.kind === 'key' && /[\\/]/.test(v)) out.push(openFile(v, false, here));
     }
     const [first] = found;
-    out.push(...found.map((p) => judgeProgram(p, cmd, here)));
+    out.push(...found.map((p) => judgeProgram(p, cmd, here)), ...found.map((p) => judgeDanger(p, cmd, here)));
     out.push(...judgeFiles(first ?? { name: '', args: [] }, cmd, here));
     if (cmd.to.some((f) => /^\/dev\/(sd|hd|vd|nvme|mmcblk|r?disk)/.test(f))) out.push(deny('this wipes a disk.'));
     for (const body of cmd.code ?? []) if (!/sh$/.test(first?.name ?? '')) out.push(...judgeFiles({ name: 'python', args: [body] }, { from: [], to: [] }, here));

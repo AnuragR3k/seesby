@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `seesby guard` now has you decide before an agent does something that cannot be taken back:
+  a forced push to a main branch, `git reset --hard`, publishing a package, deleting servers,
+  clusters, cloud storage, databases or container data, deleting one of your own folders, or
+  turning off a firewall. It stops a shell that is handed to another computer. Codex cannot
+  ask, so there these are stopped.
 - Finds far more hidden orders in tools: those that have the agent call or change another tool,
   put themselves above what you ask, or threaten that something breaks. Measured on poisoned
   tools written by others (MCPTox), a strong warning went from about 1 in 30 to about 4 in 5.
