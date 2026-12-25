@@ -15,6 +15,11 @@
   leaves the app's own tools alone, which in the desktop app includes connectors. This needs the second hook from the README.
 - The guard now also works in Codex and Cursor. `seesby guard on` shows what it would add to
   each agent's settings and adds it with `--write`, and `seesby guard off` takes it out again.
+- Tried in Cursor itself, which led to four changes. The guard now follows `cd` from one command
+  to the next, looks at Cursor's search, understands a short working folder, and says why it
+  stopped an MCP server instead of asking a question that Cursor does not show.
+- `"secrets/*"` in `"protectFiles"` now also covers searching, copying or deleting the folder
+  `secrets` as a whole.
 - New `seesby relay` sits between an agent and a local MCP server and holds back tools that
   are new, changed or carry hidden orders, until you approve them.
 - New `seesby activity` lists what your agents did and what was stopped.

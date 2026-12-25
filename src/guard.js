@@ -37,7 +37,7 @@ export function judge(input, { policy, projectDir, client = 'claude-code', pick,
   const tool = input.tool_name;
   if (ACTIONS.includes(tool)) {
     if (typeof input.cwd !== 'string' || !path.isAbsolute(input.cwd)) throw new GuardError(`${app} did not say which folder it works in.`);
-    return judgeAction(tool, input.tool_input, { cwd: input.cwd, home: opts.home ?? os.homedir(), protect: policy?.protect, message: policy?.message });
+    return judgeAction(tool, input.tool_input, { cwd: input.cwd, home: opts.home ?? os.homedir(), protect: policy?.protect, message: policy?.message, went: opts.went });
   }
   if (!tool.startsWith('mcp__')) return null;
   const from = origin(input);

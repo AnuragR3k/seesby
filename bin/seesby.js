@@ -28,6 +28,7 @@ import { runRelay } from '../src/relay.js';
 import { approveRelay, relayText } from '../src/relay-store.js';
 import { noteCall, readRecord, recordJson, recordText } from '../src/record.js';
 import { forget, noteRan, yesText } from '../src/guard-yes.js';
+import { foldersOf, noteFolders } from '../src/guard-folders.js';
 import { noteStop, readStops, stopsText } from '../src/guard-log.js';
 import { VERSION, cleanName, shortName, tilde } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
@@ -270,7 +271,7 @@ const policyFrom = (file) => (file ? rulesFromFile(file) : savedRules(os.homedir
 /** Keeps what the guard saw, for "seesby activity". */
 function note(home, app, input, call, d, stdout) {
   // Cursor has events of its own for commands, reading and MCP: noted there, so once.
-  if (!d && app === 'cursor' && /^preToolUse$/i.test(input.hook_event_name) && !['Write', 'Delete'].includes(input.tool_name)) return;
+  if (!d && app === 'cursor' && /^preToolUse$/i.test(input.hook_event_name) && !['Write', 'Delete', 'Grep'].includes(input.tool_name)) return;
   const [, server, tool] = /^mcp__(.+?)__(.+)$/s.exec(call.tool_name) ?? [];
   const { command, file_path, path: file, url } = call.tool_input ?? {};
   // An app that cannot ask was told no.
@@ -346,7 +347,10 @@ function runGuard(o) {
       return 0;
     }
     const app = appOf(input, o.agents[0]);
-    const d = judgeFor(app, input, { policy: policyFrom(o.policy), projectDir: process.env.CLAUDE_PROJECT_DIR });
+    const cursor = app === 'cursor';
+    const went = new Set();
+    const d = judgeFor(app, input, { policy: policyFrom(o.policy), projectDir: process.env.CLAUDE_PROJECT_DIR, folders: cursor ? foldersOf(home, input) : [], went });
+    if (cursor && d?.decision !== 'deny') noteFolders(home, input, [...went]);
     const call = forLog(app, input);
     if (d) noteStop(home, call, d);
     const { stdout, code } = answerFor(app, input, d);

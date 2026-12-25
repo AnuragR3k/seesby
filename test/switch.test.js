@@ -48,7 +48,7 @@ test('new files: exactly these hooks, and off removes the files again', (t) => {
   assert.equal(on.code, 0, on.out);
   assert.match(on.out, /type \/hooks/);
   const hook = { command: 'seesby guard --agent cursor', timeout: 30, failClosed: true };
-  assert.deepEqual(JSON.parse(read('.cursor/hooks.json')), { version: 1, hooks: { beforeShellExecution: [hook], beforeMCPExecution: [hook], beforeReadFile: [hook], preToolUse: [{ ...hook, matcher: 'Write|Delete' }] } });
+  assert.deepEqual(JSON.parse(read('.cursor/hooks.json')), { version: 1, hooks: { beforeShellExecution: [hook], beforeMCPExecution: [hook], beforeReadFile: [hook], preToolUse: [{ ...hook, matcher: 'Write|Delete|Grep' }] } });
   assert.equal(JSON.parse(read('.codex/hooks.json')).hooks.PreToolUse[0].matcher, '^(Bash|apply_patch|mcp__.*)$');
   assert.equal(JSON.parse(read('.claude/settings.json')).hooks.PreToolUse[0].hooks[0].command, 'seesby guard');
   assert.equal(run(true, { write: true }).out.match(/already/g).length, 3);
