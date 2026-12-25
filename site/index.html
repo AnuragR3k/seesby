@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://va.vercel-scripts.com; connect-src 'self' https://va.vercel-scripts.com; style-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Seesby: see everything your coding agents can load</title>
 <meta name="description" content="Seesby lists every MCP server, skill, plugin and hook your AI coding agents can load, flags what looks risky, and tells you what changed. Open source, one command, nothing sent.">
@@ -21,6 +21,10 @@
 <link rel="stylesheet" href="style.css">
 <script src="start.js"></script>
 <script src="site.js" defer></script>
+<script>
+  window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+</script>
+<script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body>
 <a class="skip" href="#safe">Skip to what it does</a>
