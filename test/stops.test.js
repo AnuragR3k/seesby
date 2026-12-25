@@ -48,5 +48,6 @@ test('a reason names the file, not the command around it', () => {
     assert.match(reason(c) ?? '', /vault\/a\.csv is a file your company protects/, c);
     assert.doesNotMatch(reason(c), /PRIVATE/, c);
   }
-  assert.match(judgeAction('Read', { file_path: '/home/me/My Files/vault/a.csv' }, place).reason, /~\/My Files\/vault\/a\.csv is/);
+  // On Windows this path keeps its start here. The record writes the home folder as ~ there too.
+  assert.match(judgeAction('Read', { file_path: '/home/me/My Files/vault/a.csv' }, place).reason, / (~|\/home\/me)\/My Files\/vault\/a\.csv is/);
 });
