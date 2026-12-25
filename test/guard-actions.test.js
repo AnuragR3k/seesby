@@ -176,7 +176,7 @@ test('a link to a key is seen', { skip: process.platform === 'win32' }, () => {
 test('odd and very long commands get an answer quickly', () => {
   const start = Date.now();
   for (const s of ['a'.repeat(3e5), '$('.repeat(4e4), '"'.repeat(99_999), 'cat <<A\n'.repeat(3000), '/.env.a'.repeat(1e4), 'x '.repeat(4e4), 'curl '.repeat(1e4), '`'.repeat(99_999), '(('.repeat(4e4), 'sudo '.repeat(1e4), 'a=b;'.repeat(2e4), 'curl x|'.repeat(1e4), 'source '.repeat(14_000), `cat ${'a/b '.repeat(2e4)}`]) judgeCommand(s, place);
-  assert.ok(Date.now() - start < 5000, `${Date.now() - start} ms`);
+  assert.ok(Date.now() - start < 15_000, `${Date.now() - start} ms`); // about 1 second on a normal computer, almost 7 on GitHub's slower Macs; the hook has 30
   assert.equal(says(`${'x'.repeat(100_001)}`), 'ask');
 });
 

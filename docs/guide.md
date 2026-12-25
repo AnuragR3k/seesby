@@ -310,7 +310,7 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: AnuragR3k/seesby@v0.9.0
+      - uses: AnuragR3k/seesby@v0.10.0
 ```
 
 The run's summary page lists every server, skill, hook, plugin and instruction file
@@ -335,7 +335,7 @@ private repository also GitHub Code Security:
       actions: read # only for private repositories
     steps:
       # checkout as above
-      - uses: AnuragR3k/seesby@v0.9.0
+      - uses: AnuragR3k/seesby@v0.10.0
         with:
           sarif: seesby.sarif
       - uses: github/codeql-action/upload-sarif@v4

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 - `seesby setup` shows safe settings for someone who starts from zero, for Claude Code, Codex
   and Gemini CLI, and adds them with `--write`. It only makes an agent stricter.
@@ -10,9 +10,9 @@
   of keys and saved passwords, deleting of a home or system folder, hidden commands, and an
   agent that approves things for itself. It has you decide about `.env` files, scripts run
   straight from the internet, and changes to settings or files that start by themselves. To
-  use this, put the new `matcher` from the README in your settings.
+  use this, put the new `matcher` from the guide in your settings.
 - `seesby guard` asks once about each connector of your Claude account, not at every call, and
-  leaves the app's own tools alone, which in the desktop app includes connectors. This needs the second hook from the README.
+  leaves the app's own tools alone, which in the desktop app includes connectors. This needs the second hook from the guide.
 - The guard now also works in Codex and Cursor. `seesby guard on` shows what it would add to
   each agent's settings and adds it with `--write`, and `seesby guard off` takes it out again.
 - Tried in Cursor itself, which led to four changes. The guard now follows `cd` from one command
@@ -48,6 +48,7 @@
 - More kinds of keys are left out of what a scan shows and saves with `--json`: in headers,
   `user:password` logins, webhook addresses, and the command itself. If you shared a scan
   made by an older version, check it for these.
+- The README is short now. The details are in `docs/guide.md`.
 
 ## 0.9.0
 
