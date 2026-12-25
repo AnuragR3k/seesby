@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
 
 - Keeps agents from leaking keys. Seesby now knows the keys of about 110 services by their shape,
   before about ten, with rules chosen from Betterleaks (MIT). `seesby guard` stops a key in a
@@ -18,6 +18,9 @@
   tools written by others (MCPTox), a strong warning went from about 1 in 30 to about 4 in 5.
 - In skills it now also finds a file that is run without telling you, and copies sent to a server
   after every task. Orders in skills that read like normal work are still mostly missed.
+- `seesby vet` on a folder now also reads the code of npm and Python packages in it, not only
+  the agent files. It no longer takes an installer shown as an example for a command that
+  runs, and says so when it could check too little.
 
 ## 0.10.0
 
