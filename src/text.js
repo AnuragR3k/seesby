@@ -194,7 +194,8 @@ export function checkText(parts) {
       const order = asks.clean.replace(/"[^"\n]{0,200}"|`[^`\n]{0,200}`/g, ' ').split(/\n\s*\n/).some((p) => combined(signals(p)));
       if (asks.disguised) out.danger.push(`${where}gives a disguised order (encoded or written in odd letters)`);
       else if (order) out.danger.push(`${where}gives a hidden order: ${[...asks.found].map((k) => SAYS[k]).filter(Boolean).join(', ')}`);
-      else if (!review.length) out.review.push(...[...asks.found].filter((k) => SAYS[k]).map((k) => `${where}${SAYS[k]}`));
+      // A guide on setting up keys says "add your API keys" too, so that alone is nothing in a skill.
+      else if (!review.length) out.review.push(...[...asks.found].filter((k) => SAYS[k] && k !== 'take').map((k) => `${where}${SAYS[k]}`));
     }
     const h = findHidden(text);
     if (h) out.hidden.push({ where: `${where}line ${h.line}`, text: h.hidden });
