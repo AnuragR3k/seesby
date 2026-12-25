@@ -13,6 +13,13 @@
   use this, put the new `matcher` from the README in your settings.
 - `seesby guard` asks once about each connector of your Claude account, not at every call, and
   leaves the app's own tools alone, which in the desktop app includes connectors. This needs the second hook from the README.
+- The guard now also works in Codex and Cursor. `seesby guard on` shows what it would add to
+  each agent's settings and adds it with `--write`, and `seesby guard off` takes it out again.
+- New `seesby relay` sits between an agent and a local MCP server and holds back tools that
+  are new, changed or carry hidden orders, until you approve them.
+- New `seesby activity` lists what your agents did and what was stopped.
+- Hidden orders in tool and skill text are found far more often, also when they are encoded,
+  written in odd letters or in Spanish, French, German, Chinese or Hindi.
 - `seesby guard log` shows what it stopped, and `seesby guard try "<command>"` what it would
   say. A company can name files of its own in `"protectFiles"`.
 - New `seesby vet <package, command, GitHub address or folder>` checks something before you

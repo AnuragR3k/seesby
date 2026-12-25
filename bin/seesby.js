@@ -83,9 +83,14 @@ seesby catalog shows the MCP servers your team approved, kept in one shared file
 and password left out. "use" adds one from the list to this project. Both only show
 what they would do, unless you add --write.
 
-seesby guard makes Claude Code ask Seesby before it runs a tool. It stops MCP servers
-you have not approved, commands that delete your home folder or run hidden code, and
-reading of your keys and passwords. Run it in a terminal to see how to turn it on.
+seesby guard makes Claude Code, Codex and Cursor ask Seesby before they run a tool. It
+stops MCP servers you have not approved, commands that delete your home folder or run
+hidden code, and reading of your keys and passwords. "guard on" shows what it would add
+to each agent's settings, and adds it with --write. "guard off" takes it out again.
+With --relay <server>, that MCP server runs through "seesby relay", which holds back
+tools that are new or changed until you run: relay approve <server>
+seesby activity lists what your agents did and what was stopped.
+
 It asks once about each connector of your Claude account. "guard connectors" lists
 the ones you said yes to, and "guard forget" makes it ask about one again.
 "guard log" shows what it stopped. "guard try" says what it would answer to a command,
@@ -327,7 +332,7 @@ function runGuard(o) {
     return 2;
   }
   if (process.stdin.isTTY) {
-    process.stdout.write(`seesby guard stops Claude Code from using an MCP server you have not approved, from\nreading your keys and passwords, and from running commands that delete your home\nfolder or run hidden code.\n\n1. npm install -g seesby\n2. seesby scan        (what is there now counts as approved)\n3. Add this to ~/.claude/settings.json:\n\n${JSON.stringify(setup(), null, 2)}\n`);
+    process.stdout.write(`seesby guard stops your AI agents from using an MCP server you have not approved, from\nreading your keys and passwords, and from running commands that delete your home\nfolder or run hidden code.\n\n1. npm install -g seesby\n2. seesby scan              (what is there now counts as approved)\n3. seesby guard on          (shows what it would add for Claude Code, Codex and Cursor)\n4. seesby guard on --write\n\nOr add this to ~/.claude/settings.json yourself:\n\n${JSON.stringify(setup(), null, 2)}\n`);
     return 0;
   }
   try {

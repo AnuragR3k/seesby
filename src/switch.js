@@ -297,6 +297,6 @@ export function runSwitch({ on, agents = [], relay = [], write = false, home = o
   }
 
   if (changed && !write) say(`\nNothing was changed. To do this: ${[command, 'guard', on ? 'on' : 'off', ...agents.flatMap((a) => ['--agent', shellWord(a)]), ...relay.flatMap((n) => ['--relay', shellWord(n)]), '--write'].join(' ')}`);
-  else if (changed) say('\nRestart the agents that are open.');
+  else if (changed) say(`\nRestart the agents that are open.${on && here.length ? ' The next "seesby scan" lists the new hook: that is this one, so approve it once.' : ''}`);
   return failed ? 1 : 0;
 }
