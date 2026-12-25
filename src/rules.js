@@ -1,6 +1,7 @@
 // Risk rules. Each rule has a stable ID, a severity, a plain-English fix and
 // the OWASP Top 10 for Agentic Applications (2026) item it maps to.
 // Findings never contain secret values: only where a secret was found.
+import { QUIET, findKeys, hideKeys, keyList } from './keys.js';
 import { PIPE_TO_SHELL, checkText, checkToolParts } from './text.js';
 import { cleanName } from './util.js';
 
@@ -332,6 +333,7 @@ const RUNNERS = {
   npx: 'npm', bunx: 'npm', 'pnpx': 'npm', uvx: 'pypi', pipx: 'pypi',
 };
 export const SECRET_KEY = /(token|secret|passw(or)?d|api[_-]?key|access[_-]?key|private[_-]?key|auth|credential|bearer|cookie|session)/i;
+// Looser than the shapes in key-rules.js, for settings and for hiding.
 const SECRET_VALUE = [
   /\bsk-[A-Za-z0-9_-]{20,}/, // OpenAI / Anthropic style
   /\bsk-ant-[A-Za-z0-9_-]{20,}/,
@@ -353,7 +355,16 @@ function isReference(v) {
 }
 
 function looksLikeSecretValue(v) {
-  return SECRET_VALUE.some((re) => re.test(v));
+  return SECRET_VALUE.some((re) => re.test(v)) || findKeys(v).length > 0;
+}
+
+/** Keys written in the text of a skill, an instruction file or a script: [["GUIDE.md", text]]. */
+function keysInText(item, parts) {
+  const hits = parts.flatMap(([where, text]) => {
+    const keys = typeof text === 'string' ? findKeys(text).filter((k) => k.level !== QUIET) : [];
+    return keys.length ? [`${cleanName(where, 120)} has ${keyList(keys)}`] : [];
+  });
+  return hits.length ? [finding('SL012', item, `${hits.slice(0, 5).join('; ')}${hits.length > 5 ? `; and ${hits.length - 5} more` : ''}, written as plain text.`)] : [];
 }
 
 export function isSecretEntry(k, v) {
@@ -393,7 +404,7 @@ export function checkItem(item) {
         if (u.protocol === 'http:' && !isLocalHost(u.hostname)) {
           out.push(finding('SL011', item, `URL host ${u.hostname} is reached over http://.`));
         }
-        if (u.username || u.password || [...u.searchParams.keys()].some((k) => SECRET_KEY.test(k))) {
+        if (u.username || u.password || [...u.searchParams.keys()].some((k) => SECRET_KEY.test(k)) || findKeys(d.url).length) {
           out.push(finding('SL012', item, 'URL contains credentials or a secret-looking query parameter.'));
         }
       } catch { /* not a URL */ }
@@ -407,6 +418,7 @@ export function checkItem(item) {
       }
     }
     out.push(...loadsCode(item, d.env, 'env.'));
+    if (d.command && looksLikeSecretValue(d.command)) out.push(finding('SL012', item, 'The command contains a secret-looking value.'));
     argv.forEach((a, i) => {
       if (looksLikeSecretValue(a)) out.push(finding('SL012', item, `Argument ${i + 1} looks like a secret.`));
       else if (/^--?[\w-]*(token|key|secret|password)[\w-]*=(.{8,})$/i.test(a) && !isReference(a.split('=').slice(1).join('='))) {
@@ -423,6 +435,7 @@ export function checkItem(item) {
     else if (d.task) out.push(finding('SL023', item, `Starts ${d.event === 'folderOpen' ? 'when the folder is opened' : 'when an agent gets its own worktree'}, once such tasks are allowed${c ? `: ${truncate(cleanName(redact(c), 400), 120)}` : ''}.`));
     else if (c) out.push(finding('SL020', item, `${d.event} hook${d.matcher ? ` (matcher ${d.matcher})` : ''} runs: ${truncate(redact(c), 120)}`));
     if (looksLikeSecretValue(c)) out.push(finding('SL012', item, 'Hook command contains a secret-looking value.'));
+    out.push(...keysInText(item, [['Its prompt', d.prompt], ...(d.scripts ?? []).map((f) => [f.path, f.text])]));
     out.push(...textFindings(item, [...(d.prompt ? [{ path: null, text: d.prompt, type: 'main' }] : []), ...(c && !PIPE_TO_SHELL.test(c) ? [{ path: 'Command', text: c, type: 'script' }] : []), ...(d.scripts ?? []).map((f) => ({ ...f, type: 'script' }))], 'SL022'));
   }
 
@@ -431,8 +444,9 @@ export function checkItem(item) {
     const { danger } = checkText(d.code);
     if (danger.length) out.push(finding('SL040', item, `Found: ${danger.slice(0, 5).join('; ')}${danger.length > 5 ? `; and ${danger.length - 5} more` : ''}.`));
   }
-  if (d.beside) out.push(...textFindings(item, d.beside.map((f) => ({ ...f, type: 'script' })), 'SL040'));
+  if (d.beside) out.push(...keysInText(item, d.beside.map((f) => [f.path, f.text])), ...textFindings(item, d.beside.map((f) => ({ ...f, type: 'script' })), 'SL040'));
   if (['skill', 'command', 'subagent', 'instructions'].includes(item.kind)) {
+    out.push(...keysInText(item, [['Its text', d.text], ...(d.files ?? []).map((f) => [f.path, f.text])]));
     out.push(...textFindings(item, [{ path: null, text: d.text ?? '', type: 'main' }, ...(d.files ?? [])], 'SL040'));
   }
   return out;
@@ -518,7 +532,8 @@ function hideInUrl(url) {
 }
 
 export function redact(s) {
-  let out = s
+  // Whole keys first: the patterns below may take only a part of one.
+  let out = hideKeys(s)
     // NAME=value and --name=value where the name looks secret
     .replace(/((?:token|secret|passw(?:or)?d|key|auth|credential|cookie|session)[\w-]{0,60}=)("[^"]*"|'[^']*'|[^\s&"']+)/gi, '$1[REDACTED]')
     // --name value

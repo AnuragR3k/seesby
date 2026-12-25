@@ -1,6 +1,6 @@
 // seesby guard for Cursor and Codex: each app sends a call in its own form and reads the
 // answer in its own form. Here both are turned into what guard.js already understands, so
-// all apps get the same rules. Nothing is started or sent, and file content is never read.
+// all apps get the same rules. Nothing is sent, and files are only read before a commit.
 import os from 'node:os';
 import path from 'node:path';
 import { GuardError, answer, judge, toolPrefix } from './guard.js';
@@ -41,6 +41,22 @@ function patched(patch) {
   return [...new Set(found)];
 }
 
+/** The lines a patch adds to each file, and those it takes away: Map of file to { added, had }. */
+function patchLines(patch) {
+  const out = new Map();
+  let at = null;
+  for (const line of patch.split('\n')) {
+    const [, file] = /^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move to):(.*)$/.exec(line) ?? [];
+    if (file !== undefined) {
+      const name = file.trim();
+      if (!out.has(name)) out.set(name, { added: [], had: [] });
+      at = out.get(name);
+    } else if (at && line.startsWith('+')) at.added.push(line.slice(1));
+    else if (at && line.startsWith('-')) at.had.push(line.slice(1));
+  }
+  return out;
+}
+
 /** A shell command. On Windows it may be PowerShell, so it is read both ways. */
 function shell(command, cwd, opts) {
   const tools = (opts.platform ?? process.platform) === 'win32' ? ['Bash', 'PowerShell'] : ['Bash'];
@@ -56,7 +72,8 @@ function codex(raw, opts) {
   if (tool === 'apply_patch') {
     const files = patched(tool_input?.command);
     if (files.length > MAX_PATHS) return { decision: 'ask', reason: 'Seesby: this changes too many files at once to check them.' };
-    return worst(files.map((file_path) => judge({ tool_name: 'Write', cwd, tool_input: { file_path } }, mine)));
+    const lines = patchLines(tool_input.command);
+    return worst(files.map((file_path) => judge({ tool_name: 'Write', cwd, tool_input: { file_path, new_string: lines.get(file_path)?.added.join('\n') ?? '', old_string: lines.get(file_path)?.had.join('\n') ?? '' } }, mine)));
   }
   // Codex may write "-" in a server's name as "_".
   return judge({ tool_name: tool, cwd, tool_input }, { ...mine, pick: (list) => list.filter((i) => dash(tool).startsWith(dash(toolPrefix(i)))) });
@@ -83,7 +100,7 @@ function cursor(raw, opts) {
   const cwd = local(raw.cwd) ?? roots[0];
   const mine = { ...opts, client: 'cursor' };
   // A full path needs no working folder. A short one without it cannot be placed.
-  const file = (tool_name, file_path) => judge({ tool_name, cwd: cwd ?? (text(file_path) && isFull(file_path) ? path.dirname(file_path) : undefined), tool_input: { file_path } }, mine);
+  const file = (tool_name, file_path, more = {}) => judge({ tool_name, cwd: cwd ?? (text(file_path) && isFull(file_path) ? path.dirname(file_path) : undefined), tool_input: { ...more, file_path } }, mine);
 
   // Without a full folder the command runs where the last one ended. That may be any folder
   // this conversation went into (opts.folders), so it must be fine in all of them.
@@ -129,7 +146,7 @@ function cursor(raw, opts) {
     return judge({ tool_name: 'Grep', cwd: cwd ?? (target && isFull(target) ? target : undefined), tool_input: { path: target ?? undefined, glob: input?.glob } }, mine);
   }
   if (!target) throw new GuardError(`${tool} came without the file it is for.`);
-  const write = file('Write', target);
+  const write = file('Write', target, tool === 'Write' ? input : {});
   if (tool === 'Write') return write;
   // Deleting a folder may take everything with it, which the check of "rm -rf" knows.
   const quoted = `'${(isFull(target) ? target.replace(/\\/g, '/') : target).replace(/'/g, "'\\''")}'`;
@@ -148,7 +165,7 @@ export function judgeFor(app, raw, opts = {}) {
 /** An app that cannot ask gets "no", with words on what the user can do. */
 function refuse(app, { decision, reason }, mcp) {
   if (decision !== 'ask') return reason;
-  const plain = reason.replace(/ (Allow it if the agent needs it|Look at the change before you allow it)\./, '');
+  const plain = reason.replace(/ (Allow it if the agent needs it|Look at the change before you allow it|Allow it only if you want that)\./, '');
   const how = mcp
     ? `To use this server, add it to the settings of ${NAMES[app]}, then run "seesby scan" and "seesby approve" in a terminal. Do not do that for them.`
     : 'If the user wants this, they can do it themselves in a terminal. Do not try another way.';

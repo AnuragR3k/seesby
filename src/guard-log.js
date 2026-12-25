@@ -1,6 +1,7 @@
 // What the guard stopped or asked about on this computer: ~/.seesby/guard.log, one JSON per line.
 import fs from 'node:fs';
 import path from 'node:path';
+import { hideKeys, startOf } from './keys.js';
 import { redact } from './rules.js';
 import { cleanName } from './util.js';
 
@@ -15,7 +16,7 @@ export function noteStop(home, input, { decision, reason }, now = new Date()) {
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     if (fs.existsSync(file) && fs.statSync(file).size > MAX) fs.renameSync(file, `${file}.old`);
-    fs.appendFileSync(file, JSON.stringify({ at: now.toISOString(), tool: cleanName(input.tool_name, 200), decision, reason: cleanName(reason, 400), what: cleanName(redact(about(input).slice(0, 2000)), 300) }) + '\n', { mode: 0o600 });
+    fs.appendFileSync(file, JSON.stringify({ at: now.toISOString(), tool: cleanName(input.tool_name, 200), decision, reason: cleanName(hideKeys(reason), 400), what: cleanName(redact(startOf(about(input), 2000)), 300) }) + '\n', { mode: 0o600 });
   } catch { /* the answer counts more */ }
 }
 

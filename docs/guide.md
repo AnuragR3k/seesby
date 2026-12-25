@@ -151,6 +151,8 @@ before they run a tool, a command or open a file:
 | Stopped | Deleting your home folder, a system folder or a disk, and commands hidden with base64 |
 | Stopped | An agent that approves things for itself, or changes what Seesby remembers |
 | Stopped | A shell that is handed to another computer |
+| Stopped | A real key in a commit, a commit message, a pull request or a gist |
+| You are asked | A real key in a command, or written into a file that is not a `.env` file |
 | You are asked | Reading a `.env` file, and running a script straight from the internet |
 | You are asked | Changing an agent's own settings, or files that start by themselves such as `.bashrc` |
 | You are asked | What cannot be taken back in Git: a forced push to a main branch, `git reset --hard`, `git clean -f`, deleting a repository |
@@ -163,6 +165,14 @@ seesby scan
 seesby guard on
 seesby guard on --write
 ```
+
+Seesby knows the keys of about 110 services by their shape, private keys, and database passwords
+in an address. It looks only on your computer, never asks the service whether a key works, and
+never shows or logs the key. Placeholders, test keys of Stripe and login tokens (JWT) do not stop
+an agent, and a Google key, which is often public in a web page, is always a question. Before a
+commit it reads what Git is about to keep, also what `git add` in the same command adds. A key
+that has no clear shape, such as a plain password, is not noticed, and nor is one that is
+encoded, handed to an MCP server, or committed by a script or a Git alias.
 
 What is there at that first scan counts as approved. `guard on` only shows what it would add
 to each agent's settings. With `--write` it adds it, keeps a copy of the old file, and leaves
@@ -207,7 +217,7 @@ seesby guard log
 
 `try` says what it would answer, without running the command. `log` shows what it stopped or
 asked about on this computer. The log stays in `~/.seesby/guard.log`, with known kinds of
-passwords left out.
+keys and passwords left out.
 
 To also enforce [your company's rules](#your-companys-own-rules), use the command
 `seesby guard --policy /path/to/policy.json`. A server that is not allowed there is stopped
@@ -581,7 +591,7 @@ It flags:
 - agent traffic sent to another address
 - sandboxes that are switched off or opened to any address
 - unpinned packages, plain-HTTP servers, over-privileged containers
-- secrets in configs
+- secrets in configs, and keys written in hooks, skills and instruction files
 - downloads piped into a shell, in skills, their scripts, instruction files and
   the scripts hooks run
 - hidden characters that an agent can read and you cannot

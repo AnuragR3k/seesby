@@ -3,7 +3,9 @@
 // an agent writes and starts can still do anything that the user can.
 import fs from 'node:fs';
 import path from 'node:path';
+import { gitStep, keysInCommit } from './guard-commit.js';
 import { BOMB, danger, dangerTogether } from './guard-danger.js';
+import { ASK, QUIET, findKeys, hideKeys, keyList } from './keys.js';
 import { PIPE_TO_SHELL } from './text.js';
 import { commands, innerCode, programs } from './shell-words.js';
 import { cleanName, tilde } from './util.js';
@@ -113,6 +115,66 @@ function openFile(word, writes, place) {
   return writes ? ask(`${it} Look at the change before you allow it.`) : null;
 }
 
+// ---------- keys that an agent writes down ----------
+
+const strong = (text) => findKeys(text).filter((k) => k.level !== QUIET);
+const isEnv = (word, place) => fileKind(word, place)?.kind === 'env';
+// Commands whose words others get to read: a commit message, a pull request, a gist.
+const PUBLIC = { git: /^(commit|tag|notes)$/, gh: /^(pr|issue|gist|release)$/ };
+const leak = (what) => ({ decision: 'deny', reason: `Seesby: ${what} Take the key out first, and keep it in a .env file that Git ignores. If it is not a real key, the user can do this themselves in a terminal.` });
+
+/** Keys in the text of a command. Putting one into a .env file is where it belongs. */
+function judgeKeys(text, run, place) {
+  const all = strong(text);
+  const parts = run.map((c) => [...c.words, ...(c.docs ?? [])].join('\n'));
+  // Quotes can split a key in the text, so the words are looked at too.
+  for (const k of strong(parts.join('\n'))) if (!all.some((a) => a.value === k.value)) all.push(k);
+  if (!all.length) return null;
+  const kept = (c, next) => {
+    const [first] = programs(c);
+    if (c.to.length) return c.to.every((f) => isEnv(f, place));
+    if (first?.name === 'sed') return first.args.some((a) => /^(-[a-zA-Z]*i|--in-place)/.test(a)) && isEnv(first.args.at(-1), place);
+    const tee = next?.pipe && SAYS.test(first?.name ?? '') && programs(next)[0];
+    return !!tee && tee.name === 'tee' && next.to.every((f) => f === '/dev/null') && tee.args.every((a) => a.startsWith('-') || isEnv(a, place));
+  };
+  const left = all.filter((k) => {
+    const at = run.filter((c, n) => parts[n].includes(k.value));
+    return !at.length || !at.every((c) => kept(c, run[run.indexOf(c) + 1]));
+  });
+  if (!left.length) return null;
+  const shows = run.some((c, n) => programs(c).some((p) => p.args.slice(0, 6).some((a) => PUBLIC[p.name]?.test(a))) && left.some((k) => parts[n].includes(k.value)));
+  if (shows) return leak(`this puts ${keyList(left)} into a text that others can read.`);
+  return ask(`this command has ${keyList(left)} written in it, which then stays in histories and logs. A .env file or a variable is safer. Allow it only if you want that.`);
+}
+
+/** Keys that a tool writes into a file. had: the text it replaces. */
+function judgeWritten(file, added, had, place) {
+  if (isEnv(file, place)) return null;
+  const keys = strong(added).filter((k) => !had.includes(k.value));
+  return keys.length ? ask(`this writes ${keyList(keys)} into ${cleanName(tilde(hideKeys(file), place.home), 200)}. A .env file that Git ignores is safer. Allow it only if you want that.`) : null;
+}
+
+/** All text a tool brings, whatever its fields are called, and the text it replaces. */
+function texts(input) {
+  const added = [];
+  const had = [];
+  const walk = (v, name, depth) => {
+    if (typeof v === 'string') (/^old/i.test(name) ? had : /path$|^(explanation|instructions)$/i.test(name) ? [] : added).push(v);
+    else if (v && typeof v === 'object' && depth < 6) for (const [k, x] of Object.entries(v)) walk(x, Array.isArray(v) ? name : k, depth + 1);
+  };
+  walk(input, '', 0);
+  return [added.join('\n'), had.join('\n')];
+}
+
+function judgeCommit(steps) {
+  const found = keysInCommit(steps);
+  if (!found) return null;
+  if (found.unread) return ask('this commit is too big to look for keys in it. Allow it only if you want that.');
+  const files = found.files.slice(0, 3).map((f) => cleanName(hideKeys(f), 200)).join(', ') + (found.files.length > 3 ? ` and ${found.files.length - 3} more` : '');
+  if (found.keys.every((k) => k.level === ASK)) return ask(`this commits ${keyList(found.keys)}, in ${files}. Some of these are public on purpose. Allow it only if you want that.`);
+  return leak(`this commits ${keyList(found.keys)}, in ${files}. A key stays in the history of Git, also when it is deleted later.`);
+}
+
 // ---------- commands ----------
 
 const SSH = /^(ssh|ssh-add|ssh-keygen|ssh-copy-id|ssh-keyscan|mosh|autossh|chmod|chown)$/; // these need the key, and do not show it
@@ -212,6 +274,8 @@ export function judgeCommand(text, place, depth = 0) {
   place = { seen: new Map(), ...place };
   if (text.length > MAX_COMMAND) return ask('this command is too long to check.');
   const run = commands(text);
+  if (depth === 0) out.push(judgeKeys(text, run, place));
+  const steps = []; // what Git adds before it commits
   const fetches = (c) => programs(c).some((p) => /^(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)$/.test(p.name));
   // An interpreter runs what comes in only when it is given no code of its own.
   const runsInput = (c) => programs(c).some((p) => STDIN_CODE.test(p.name) && (p.args.includes('-s') || !p.args.some((a) => !/^-($|-?[a-z]+$)/i.test(a) || /^-[a-z]*[cem]$/i.test(a))));
@@ -245,6 +309,8 @@ export function judgeCommand(text, place, depth = 0) {
       if (!/^ssh\s/.test(v) && !NAMES_KEY.test(w) && fileKind(v, here)?.kind === 'key' && /[\\/]/.test(v)) out.push(openFile(v, false, here));
     }
     const [first] = found;
+    const step = first?.name === 'git' && gitStep(first.args, here.cwd);
+    if (step) steps.push(step);
     out.push(...found.map((p) => judgeProgram(p, cmd, here)), ...found.map((p) => judgeDanger(p, cmd, here)));
     out.push(...judgeFiles(first ?? { name: '', args: [] }, cmd, here));
     if (cmd.to.some((f) => /^\/dev\/(sd|hd|vd|nvme|mmcblk|r?disk)/.test(f))) out.push(deny('this wipes a disk.'));
@@ -256,6 +322,8 @@ export function judgeCommand(text, place, depth = 0) {
       if (to && path.isAbsolute(here.cwd)) place.went?.add(here.cwd);
     }
   }
+  // Git is only started when nothing else stops this.
+  if (steps.some((s) => s.verb === 'commit') && worst(out)?.decision !== 'deny') out.unshift(judgeCommit(steps));
   return worst(out);
 }
 
@@ -268,8 +336,10 @@ export function judgeAction(tool, input, place) {
   if (['Bash', 'PowerShell', 'Monitor'].includes(tool)) return tool === 'Monitor' && input?.command === undefined ? null : judgeCommand(tool === 'PowerShell' ? need(input?.command).replace(/\\/g, '/').replace(/`(?=\S)/g, '') : need(input?.command), place);
   place = { ...place, exact: true }; // these name one file, which may have spaces in it
   if (tool === 'Read') return openFile(need(input?.file_path), false, place);
-  if (['Edit', 'Write', 'MultiEdit'].includes(tool)) return openFile(need(input?.file_path), true, place);
-  if (tool === 'NotebookEdit') return openFile(need(input?.notebook_path), true, place);
+  if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(tool)) {
+    const file = need(tool === 'NotebookEdit' ? input?.notebook_path : input?.file_path);
+    return worst([judgeWritten(file, ...texts(input), place), openFile(file, true, place)]);
+  }
   if (tool === 'Grep') return worst([input?.path, input?.glob].filter((p) => typeof p === 'string').map((p) => openFile(p, false, place)));
   return null;
 }
