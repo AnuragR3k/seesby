@@ -123,7 +123,15 @@ test('cursor: commands, reading and writing', (t) => {
   assert.equal(use('Delete', { path: '/home/made-up' }, {}, away).permission, 'deny');
   assert.equal(use('Delete', { path: '~' }, {}, away).permission, 'deny');
   assert.equal(use('Delete', { path: path.join(m.proj, "it's old.js") }).permission, 'allow');
-  for (const tool of ['Shell', 'Read', 'Grep', 'Task', 'MCP:go']) assert.deepEqual(use(tool, {}), { permission: 'allow' });
+  for (const tool of ['Grep', 'Task', 'MCP:go']) assert.deepEqual(use(tool, {}), { permission: 'allow' });
+  // Cursor may have only the hooks written for Claude Code, which it calls for commands and reading too.
+  for (const hook_event_name of ['preToolUse', 'PreToolUse']) {
+    assert.equal(use('Shell', { command: `cat ${key(m)}` }, { hook_event_name }).permission, 'deny');
+    assert.equal(use('Read', { file_path: key(m) }, { hook_event_name }).permission, 'deny');
+    assert.deepEqual(use('Shell', { command: 'cat .env' }, { hook_event_name }), { permission: 'allow' }); // asked in beforeShellExecution
+  }
+  assert.throws(() => use('Shell', {}), GuardError);
+  assert.throws(() => use('Read', {}), GuardError);
   assert.throws(() => use('Delete', {}), GuardError);
   assert.throws(() => use('Write', 'not json'), GuardError);
   assert.throws(() => use(undefined, {}), GuardError);

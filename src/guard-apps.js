@@ -8,6 +8,9 @@ import { cleanName } from './util.js';
 
 const NAMES = { 'claude-code': 'Claude Code', cursor: 'Cursor', codex: 'Codex' };
 // The Cursor events Seesby answers, and the only two where Cursor can ask the user.
+// Cursor also runs hooks written for Claude Code, unless that is switched off, so this
+// may be called there twice, or without a hook of Cursor's own.
+const eventOf = (raw) => (raw?.hook_event_name === 'PreToolUse' ? 'preToolUse' : raw?.hook_event_name);
 const EVENTS = ['beforeShellExecution', 'beforeMCPExecution', 'beforeReadFile', 'preToolUse'];
 const CAN_ASK = ['beforeShellExecution', 'beforeMCPExecution'];
 const MAX_PATHS = 1000;
@@ -69,7 +72,7 @@ function cursorServers(raw, list) {
 }
 
 function cursor(raw, opts) {
-  const event = raw.hook_event_name;
+  const event = eventOf(raw);
   if (!EVENTS.includes(event)) throw new GuardError('Cursor sent something Seesby does not understand.');
   // Cursor on Windows may write /c:/Users/me.
   const local = (p) => (text(p) ? p.replace(/^\/(?=[A-Za-z]:)/, '') : null);
@@ -90,8 +93,7 @@ function cursor(raw, opts) {
   }
   const tool = text(raw.tool_name);
   if (!tool) throw new GuardError('Cursor did not say which tool it runs.');
-  // Commands, reading and MCP have events of their own.
-  if (tool !== 'Write' && tool !== 'Delete') return null;
+  if (!['Shell', 'Read', 'Write', 'Delete'].includes(tool)) return null;
   let input = raw.tool_input;
   if (typeof input === 'string') {
     try {
@@ -99,6 +101,11 @@ function cursor(raw, opts) {
     } catch {
       input = null;
     }
+  }
+  // Commands and reading have events of their own, where Cursor can ask. Here only a clear no counts.
+  if (tool === 'Shell' || tool === 'Read') {
+    const d = tool === 'Shell' ? shell(input?.command, local(input?.working_directory) ?? cwd, mine) : file('Read', local(input?.file_path) ?? local(input?.path));
+    return d?.decision === 'deny' ? d : null;
   }
   const target = local(input?.file_path) ?? local(input?.path);
   if (!target) throw new GuardError(`${tool} came without the file it is for.`);
@@ -136,7 +143,7 @@ export function answerFor(app, raw, decision) {
     // Codex lets the tool run on "ask", so it is never sent.
     return out(decision && answer({ decision: 'deny', reason: refuse(app, decision, String(raw?.tool_name).startsWith('mcp__')) }));
   }
-  const event = raw?.hook_event_name;
+  const event = eventOf(raw);
   if (app !== 'cursor' || !EVENTS.includes(event)) throw new GuardError('Cursor sent something Seesby does not understand.');
   // Not known from Cursor's documents: whether "allow" also skips Cursor's own question to
   // the user. An empty answer is no way out, as Cursor then blocks a hook with failClosed.
