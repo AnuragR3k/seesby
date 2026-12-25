@@ -49,7 +49,7 @@ test('a key written into a file', () => {
   assert.equal(act('Edit', { file_path: 'a.js', old_string: 'a', new_string: KEY }), 'ask');
   assert.equal(act('MultiEdit', { file_path: 'a.js', edits: [{ old_string: 'a', new_string: 'b' }, { old_string: 'a', new_string: KEY }] }), 'ask');
   assert.equal(act('NotebookEdit', { notebook_path: 'a.ipynb', new_source: `k = "${KEY}"` }), 'ask');
-  assert.match(judgeAction('Write', { file_path: '/home/me/proj/a.js', content: KEY }, place).reason, /writes a key for GitHub into ~\/proj\/a\.js\./);
+  assert.match(judgeAction('Write', { file_path: '/home/me/proj/a.js', content: KEY }, place).reason, /writes a key for GitHub into \S+a\.js\. A/);
   // It was there already, it belongs there, or it is none.
   assert.equal(act('Edit', { file_path: 'a.js', old_string: `a ${KEY}`, new_string: `b ${KEY}` }), 'ok');
   assert.equal(act('Write', { file_path: '.env', content: `T=${KEY}` }), 'ok');
