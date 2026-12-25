@@ -443,7 +443,12 @@ A scan holds names, file paths, commands and warnings, with the keys it recogniz
 To read one first: `seesby scan --json --no-save`. The address must start with https. When
 the server has [rules of your company](#your-companys-own-rules), `send` brings them, and
 `scan`, `report` and `guard` on this computer use them from then on. `--policy` takes their
-place.
+place. New rules arrive with the next `send`, so run it on a schedule, such as every hour.
+
+`send` also tells the server what the guard stopped or asked about in the last 30 days: the
+time, the app, the server, the tool and the reason, which can name a file. Of everything else
+it sends only how many actions there were. The commands themselves stay on this computer,
+where `seesby activity` shows them.
 
 ## Options
 

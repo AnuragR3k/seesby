@@ -20,6 +20,8 @@
 - New `seesby activity` lists what your agents did and what was stopped.
 - Hidden orders in tool and skill text are found far more often, also when they are encoded,
   written in odd letters or in Spanish, French, German, Chinese or Hindi.
+- `seesby send` also tells your company's server what the guard stopped or asked about, and
+  why. The commands themselves stay on the computer.
 - `seesby guard log` shows what it stopped, and `seesby guard try "<command>"` what it would
   say. A company can name files of its own in `"protectFiles"`.
 - New `seesby vet <package, command, GitHub address or folder>` checks something before you
