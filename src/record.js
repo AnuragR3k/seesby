@@ -7,7 +7,8 @@ import { cleanName } from './util.js';
 import { CLIENTS } from './report.js';
 
 const MAX = 5 * 1024 * 1024;
-const RESULTS = ['ran', 'failed', 'stopped', 'asked'];
+// allowed: the guard let it go. Whether it then ran, only the app knows.
+const RESULTS = ['allowed', 'ran', 'failed', 'stopped', 'asked'];
 const fileIn = (home) => path.join(home, '.seesby', 'record.jsonl');
 
 /** Shows the home folder as ~, however its slashes are written. */
@@ -127,7 +128,7 @@ export function summary(list) {
       if (!map.has(name)) map.set(name, { name, calls: 0, stopped: 0, asked: 0, failed: 0, last: '' });
       const n = map.get(name);
       n.calls++;
-      if (e.result && e.result !== 'ran') n[e.result]++;
+      if (n[e.result] !== undefined) n[e.result]++;
       if (e.at > n.last) n.last = e.at;
     }
   }
@@ -136,7 +137,7 @@ export function summary(list) {
 
 // The relay does not know which app is on the other side.
 const appName = (c) => (!c ? 'Through the relay' : Object.hasOwn(CLIENTS, c) ? CLIENTS[c] : c);
-const MARK = { ran: '  ran', failed: '! failed', stopped: '✖ STOPPED', asked: '? asked' };
+const MARK = { allowed: '  allowed', ran: '  ran', failed: '! failed', stopped: '✖ STOPPED', asked: '? asked' };
 const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 const date = (d) => `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 const two = (n) => String(n).padStart(2, '0');
@@ -159,7 +160,7 @@ export function recordText(list, { now = new Date() } = {}) {
     const start = `  ${e.at ? `${two(d.getHours())}:${two(d.getMinutes())}` : '     '}  ${(MARK[e.result] ?? '').padEnd(9)}  ${app(e.client)}  `;
     out.push(`${start}${tool.padEnd(30)}  ${cleanName(e.what ?? '', Math.max(20, 98 - start.length - 30))}`.trimEnd());
     // The guard's reasons end with advice for the agent, which a person does not need.
-    const why = e.result !== 'ran' && e.reason?.replace(/^Seesby: /, '').replace(/ If the user wants this, .*$/, '');
+    const why = !['ran', 'allowed'].includes(e.result) && e.reason?.replace(/^Seesby: /, '').replace(/ If the user wants this, .*$/, '');
     if (why) out.push(...why.match(/.{1,80}(\s|$)|.{1,80}/g).map((l, i) => `${' '.repeat(9)}${i ? '     ' : 'Why: '}${l.trim()}`));
   }
   return out.join('\n');

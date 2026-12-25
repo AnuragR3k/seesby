@@ -1,4 +1,4 @@
-// seesby on and off, always on a temporary home folder.
+// seesby guard on and off, always on a temporary home folder.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -37,7 +37,7 @@ test('nothing is written without --write', (t) => {
   for (const d of ['.claude', '.cursor', '.codex']) fs.mkdirSync(at(d));
   const { code, out } = run(true);
   assert.equal(code, 0, out);
-  for (const s of ['beforeShellExecution', 'seesby guard --agent codex', 'PostToolUse', 'Nothing was changed', 'seesby on --write']) assert.ok(out.includes(s), s);
+  for (const s of ['beforeShellExecution', 'seesby guard --agent codex', 'PostToolUse', 'Nothing was changed', 'seesby guard on --write']) assert.ok(out.includes(s), s);
   assert.deepEqual(files(), ['.claude', '.codex', '.cursor']);
 });
 

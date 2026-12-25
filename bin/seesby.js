@@ -20,7 +20,10 @@ import { vet } from '../src/vet.js';
 import { VetError } from '../src/registry.js';
 import { UnpackError } from '../src/unpack.js';
 import { vetBlocks, vetJson, vetText } from '../src/vet-report.js';
-import { GuardError, answer, judge, setup } from '../src/guard.js';
+import { GuardError, judge, setup } from '../src/guard.js';
+import { answerFor, appOf, forLog, judgeFor } from '../src/guard-apps.js';
+import { SwitchError, runSwitch } from '../src/switch.js';
+import { noteCall, readRecord, recordJson, recordText } from '../src/record.js';
 import { forget, noteRan, yesText } from '../src/guard-yes.js';
 import { noteStop, readStops, stopsText } from '../src/guard-log.js';
 import { VERSION, cleanName, shortName, tilde } from '../src/util.js';
@@ -42,6 +45,8 @@ Usage:
   seesby report [scan.json...] [--for <name>] [--by <name>]
   seesby catalog [share <name> | use <name>] [--write]
   seesby guard [log | try <command> | connectors | forget <name>] [--policy <file>]
+  seesby guard on|off [--agent <name>] [--relay <server>] [--write]
+  seesby activity [--json]
   seesby send <address> [--name <name>]
   seesby rules
 
@@ -138,7 +143,7 @@ Options:
 `;
 
 function parseArgs(argv) {
-  const o = { cmd: null, names: [], projects: [], agents: [], min: 'low' };
+  const o = { cmd: null, names: [], projects: [], agents: [], relay: [], min: 'low' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     // "vet npx -y some-mcp --port 1": all of it is the command to check.
@@ -164,10 +169,11 @@ function parseArgs(argv) {
     } else if (a === '--policy') {
       o.policy = argv[++i];
       if (!o.policy) throw new Error('--policy needs a file');
-    } else if (['--about', '--catalog', '--agent'].includes(a)) {
+    } else if (['--about', '--catalog', '--agent', '--relay'].includes(a)) {
       const value = argv[++i];
       if (!value) throw new Error(`${a} needs a value`);
       if (a === '--agent') o.agents.push(value);
+      else if (a === '--relay') o.relay.push(value);
       else o[a.slice(2)] = value;
     } else if (a === '--soc2') o.soc2 = true;
     else if (a === '--undo') o.undo = true;
@@ -182,7 +188,7 @@ function parseArgs(argv) {
   }
   if (o.sarif && o.json) throw new Error('Use --sarif or --json, not both');
   if (o.sarif && !['scan', 'check'].includes(o.cmd)) throw new Error('--sarif only works with scan and check');
-  if (o.write && !['setup', 'fix', 'catalog'].includes(o.cmd)) throw new Error('--write only works with setup, fix and catalog');
+  if (o.write && !['setup', 'fix', 'catalog', 'guard'].includes(o.cmd)) throw new Error('--write only works with setup, fix, catalog and guard on or off');
   if ((o.about || o.catalog) && o.cmd !== 'catalog') throw new Error('--about and --catalog only work with catalog');
   if (o.agents.length && !['setup', 'catalog'].includes(o.cmd)) throw new Error('--agent only works with setup and catalog');
   if ((o.undo || o.reason) && o.cmd !== 'accept') throw new Error('--undo and --reason only work with accept');
@@ -250,6 +256,23 @@ function runAccept({ names: [id, ...names], undo, reason }) {
 const policyFrom = (file) => (file ? rulesFromFile(file) : savedRules(os.homedir()))?.rules;
 
 /** Answers Claude Code, or in a terminal shows how to turn it on. Exit code 2 blocks the tool. */
+/** Keeps what the guard saw, for "seesby activity". */
+function note(home, app, input, call, d, stdout) {
+  // Cursor has events of its own for commands, reading and MCP: noted there, so once.
+  if (!d && app === 'cursor' && /^preToolUse$/i.test(input.hook_event_name) && !['Write', 'Delete'].includes(input.tool_name)) return;
+  const [, server, tool] = /^mcp__(.+?)__(.+)$/s.exec(call.tool_name) ?? [];
+  const { command, file_path, path: file, url } = call.tool_input ?? {};
+  // An app that cannot ask was told no.
+  const result = !d ? 'allowed' : d.decision === 'ask' && /"(permission|permissionDecision)":"ask"/.test(stdout) ? 'asked' : 'stopped';
+  noteCall(home, { client: app, server: input.mcp_server_name ?? server, tool: tool ?? call.tool_name, result, reason: d?.reason, what: command ?? file_path ?? file ?? url });
+}
+
+function runActivity(o) {
+  const list = readRecord(os.homedir());
+  process.stdout.write((o.json ? recordJson(list) : recordText(list)) + '\n');
+  return 0;
+}
+
 function runGuard(o) {
   const say = (s) => process.stdout.write(s + '\n');
   const home = os.homedir();
@@ -273,8 +296,9 @@ function runGuard(o) {
     say(n ? `Forgotten. The guard asks about ${cleanName(name, 200)} the next time.` : `The guard does not remember ${cleanName(name, 200)}. See: ${COMMAND} guard connectors`);
     return n ? 0 : 2;
   }
+  if (['on', 'off'].includes(what) && !rest.length) return runSwitch({ on: what === 'on', agents: o.agents, relay: o.relay, write: o.write, command: COMMAND });
   if (what) {
-    process.stderr.write(`Use: ${COMMAND} guard, guard log, guard try "<command>", guard connectors, or guard forget <name>\n`);
+    process.stderr.write(`Use: ${COMMAND} guard, guard on, guard off, guard log, guard try "<command>", guard connectors, or guard forget <name>\n`);
     return 2;
   }
   if (process.stdin.isTTY) {
@@ -289,11 +313,14 @@ function runGuard(o) {
       } catch { /* the tool has already run, and the user is asked again next time */ }
       return 0;
     }
-    const d = judge(input, { policy: policyFrom(o.policy), projectDir: process.env.CLAUDE_PROJECT_DIR });
-    if (d) noteStop(home, input, d);
-    const out = answer(d);
-    if (out) process.stdout.write(out + '\n');
-    return 0;
+    const app = appOf(input, o.agents[0]);
+    const d = judgeFor(app, input, { policy: policyFrom(o.policy), projectDir: process.env.CLAUDE_PROJECT_DIR });
+    const call = forLog(app, input);
+    if (d) noteStop(home, call, d);
+    const { stdout, code } = answerFor(app, input, d);
+    note(home, app, input, call, d, stdout);
+    process.stdout.write(stdout);
+    return code;
   } catch (e) {
     const known = e instanceof GuardError || e instanceof StateError || e instanceof PolicyError;
     process.stderr.write(`Seesby could not check this tool, so it was blocked. ${known ? e.message : `Something went wrong: ${cleanName(e.message, 300)}`}\n`);
@@ -424,6 +451,7 @@ async function main() {
   if (o.cmd === 'report') return runReport(o);
   if (o.cmd === 'check') return runCheck(o);
   if (o.cmd === 'guard') return runGuard(o);
+  if (o.cmd === 'activity') return runActivity(o);
   if (o.cmd === 'send') return runSend(o);
   if (o.cmd === 'vet') return runVet(o);
   if (o.cmd !== 'scan') {
@@ -451,7 +479,7 @@ try {
   process.exitCode = await main();
 } catch (e) {
   // A file that cannot be read or written says so itself.
-  if (![StateError, PolicyError, SetupError, SendError, VetError, UnpackError].some((k) => e instanceof k) && !(e.code && e.syscall)) throw e;
+  if (![StateError, PolicyError, SetupError, SwitchError, SendError, VetError, UnpackError].some((k) => e instanceof k) && !(e.code && e.syscall)) throw e;
   process.stderr.write(e.message + '\n');
   process.exitCode = 1;
 }
