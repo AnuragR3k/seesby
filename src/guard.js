@@ -1,5 +1,5 @@
 // seesby guard: the AI app runs it before a tool and it answers whether the tool may
-// run. Nothing is started or sent. This is Claude Code's side. See guard-apps.js for the others.
+// run. Nothing is sent, and only Git is started, to look for keys in a commit. This is Claude Code's side. See guard-apps.js for the others.
 import os from 'node:os';
 import path from 'node:path';
 import { checkPolicy } from './policy.js';

@@ -6,7 +6,8 @@ const baseName = (w = '') => w.split(/[\\/]/).pop().replace(/\.(exe|cmd)$/i, '')
 
 /**
  * The simple commands in a text, those inside $(...), `...` and <(...) included:
- * [{ words, to: files it writes, from: files it reads, pipe: whether the one before feeds it }].
+ * [{ words, to: files it writes, from: files it reads, pipe: whether the one before feeds it,
+ * docs: its here-documents }].
  */
 export function commands(text, depth = 0) {
   const out = [];
@@ -113,6 +114,7 @@ export function commands(text, depth = 0) {
         const lines = text.slice(i + 1).split('\n');
         const stop = lines.findIndex((l) => l.trim() === d.mark);
         const body = lines.slice(0, stop === -1 ? undefined : stop).join('\n');
+        (d.cmd.docs ??= []).push(body);
         // What a program runs counts. What is only written to a file does not.
         if (INTERPRETER.test(baseName(d.cmd.words.find((w) => !/^(sudo|env|[A-Za-z_]\w*=.*)$/s.test(w))))) (d.cmd.code ??= []).push(body);
         i += body.length + (stop === -1 ? 0 : lines[stop].length + 2);

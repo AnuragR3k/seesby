@@ -2,6 +2,7 @@
 // It keeps names, times and results, never full arguments or what a tool gave back.
 import fs from 'node:fs';
 import path from 'node:path';
+import { startOf } from './keys.js';
 import { redact } from './rules.js';
 import { cleanName } from './util.js';
 import { CLIENTS } from './report.js';
@@ -23,7 +24,7 @@ function hideHome(s, home) {
  * The lengths keep a line under 4 KB, even when each character takes several bytes.
  */
 function tidy(e, home) {
-  const text = (v, max) => (typeof v === 'string' && v ? cleanName(redact(hideHome(v.slice(0, 4000), home)), max) : undefined);
+  const text = (v, max) => (typeof v === 'string' && v ? cleanName(redact(hideHome(startOf(v, 4000), home)), max) : undefined);
   const at = new Date(typeof e.at === 'string' || typeof e.at === 'number' || e.at instanceof Date ? e.at : NaN);
   return {
     at: Number.isNaN(at.getTime()) ? undefined : at.toISOString(),

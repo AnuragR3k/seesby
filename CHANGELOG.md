@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Keeps agents from leaking keys. Seesby now knows the keys of about 110 services by their shape,
+  before about ten, with rules chosen from Betterleaks (MIT). `seesby guard` stops a key in a
+  commit, a commit message, a pull request or a gist, and has you decide when one is in a command or
+  written into a file. A `.env` file is fine. Codex cannot ask, so there these are stopped.
+- A scan finds these keys in MCP settings, hooks, skills and instruction files, and reports and
+  logs hide them. A private key is now hidden as a whole, not only its first line.
 - `seesby guard` now has you decide before an agent does something that cannot be taken back:
   a forced push to a main branch, `git reset --hard`, publishing a package, deleting servers,
   clusters, cloud storage, databases or container data, deleting one of your own folders, or
