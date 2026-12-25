@@ -50,7 +50,9 @@ test('hidden orders: long hostile text stays fast', () => {
     for (const kind of ['tool', 'skill']) {
       const t0 = Date.now();
       level({ kind, text });
-      assert.ok(Date.now() - t0 < 1000, `${kind} "${u}": ${Date.now() - t0} ms`);
+      // Half a second on a normal computer. The test machines are slower, and a pattern that
+      // slows down for real takes minutes here.
+      assert.ok(Date.now() - t0 < 5000, `${kind} "${u}": ${Date.now() - t0} ms`);
     }
   }
 });

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 
 const { RELAY_TOOLS, RELAY_LOG, RELAY_PIDS, RELAY_MODE = '' } = process.env;
+if (!RELAY_TOOLS) process.exit(); // "npm test" starts every file in this folder once
 const setup = () => JSON.parse(fs.readFileSync(RELAY_TOOLS, 'utf8'));
 if (RELAY_PIDS) fs.appendFileSync(RELAY_PIDS, `${process.pid}\n`);
 if (RELAY_MODE === 'stubborn') {
