@@ -182,8 +182,8 @@ test('the command answers Claude Code, and blocks when it cannot check', (t) => 
   blocked(m.cli(call('mcp__notes__read')));
 });
 
-test('the settings in the README are the ones the command shows', () => {
-  const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
-  const blocks = [...readme.matchAll(/```json\r?\n([^]*?)```/g)].map((b) => JSON.parse(b[1]));
+test('the settings in the guide are the ones the command shows', () => {
+  const guide = fs.readFileSync(new URL('../docs/guide.md', import.meta.url), 'utf8');
+  const blocks = [...guide.matchAll(/```json\r?\n([^]*?)```/g)].map((b) => JSON.parse(b[1]));
   assert.ok(blocks.some((b) => JSON.stringify(b) === JSON.stringify(setup())));
 });
