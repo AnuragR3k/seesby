@@ -133,7 +133,7 @@ test('lists that name one thing many times are quick', (t) => {
   for (let i = 0; i < 100; i++) write(proj, `d/${i}/a.txt`, '');
   write(proj, 'opencode.json', { skills: many(3000, (i) => `${'./'.repeat(i % 50)}s`), instructions: many(3000, (i) => `**/x${i}*.md`) });
   write(proj, '.agents/skills.json', { entries: many(3000, () => ({ path: 's' })) });
-  const r = fast(run);
+  const r = fast(run, 10_000); // GitHub's slower Windows machines need almost 6 seconds with Node 18
   assert.deepEqual([names(r, 'opencode'), names(r, 'antigravity')], [['skill:s'], []]);
 });
 
