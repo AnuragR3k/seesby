@@ -79,7 +79,17 @@ Nothing is installed or started. It tells you:
 - if it is very new, hardly used, dropped by its makers, or published by somebody new
 - which skills, plugins, servers and hooks it gives your agents
 
-When nothing serious is found it shows the command that runs exactly the version it checked. It exits 2 on a
+For folders and GitHub repositories, Seesby only checks files that agents load.
+If it recognizes none, it reports insufficient coverage. A partial check means
+some folders were skipped. Neither result certifies the rest of the code.
+
+Recognized installer examples in documentation and help text are informational
+(SL043). Use `--all` to see their locations. A direct instruction to pipe a
+download into a shell still triggers a high finding. Unpinned MCP references
+(SL010) default to low during vetting and medium in active configurations.
+Your policy can override either level.
+
+For registry packages, when nothing serious is found it shows the command that runs exactly the version it checked. It exits 2 on a
 high or critical problem, so a script can stop there. `--json` works too.
 
 It sends the name to npm, PyPI or GitHub, and package names to osv.dev, and nothing else.

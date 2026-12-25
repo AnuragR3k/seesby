@@ -45,6 +45,7 @@ const WHY = {
   SL033: 'Agents follow this file, so an edit changes what they do.',
   SL040: 'The agent reads or runs this, so the line can be carried out with this person\'s access.',
   SL041: 'The wording is sometimes used to steer an agent, and is often harmless.',
+  SL043: 'An example shows how to run a downloaded script. Check the script before following the example.',
   SL042: 'The agent can read text that a person looking at the file cannot see. This is a known way to hide orders.',
   SL070: 'Each of these is fine alone. Together, an order hidden in a web page, issue or email can make the agent send private data to someone else.',
   SL080: 'Someone made this package to do harm. It runs with this person\'s access to files, keys and accounts.',

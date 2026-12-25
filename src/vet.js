@@ -182,6 +182,7 @@ function walk(root) {
 
 // The rules speak about things that are installed already. Here they are not.
 const BEFORE = {
+  SL010: { severity: 'low' },
   SL040: { title: 'Its code or text runs or sends something risky', fix: 'Read these lines before you install it. If you cannot tell why they are there, do not install it.' },
   SL080: { title: 'Known to be malicious', fix: 'Do not install it. Read the entry on osv.dev for what it does.' },
   SL081: { title: 'Has a serious known security hole', fix: 'Use a version with the fix. If there is none, do not install it.' },
