@@ -17,6 +17,7 @@ import { writeFiles } from './unpack.js';
 const DAY = 86_400_000;
 const CODE = /\.(m?js|cjs|jsx|ts|mts|cts|py|pth|sh|bash|zsh|ps1|bat|cmd|rb|pl|php|lua)$/i;
 const MAX_CODE = 40 * 1024 * 1024;
+const MAX_LOCAL = 128 * 1024 * 1024;
 const RUNS = ['preinstall', 'install', 'postinstall'];
 
 // Names people know. A name that is almost one of these may count on a typing mistake.
@@ -125,34 +126,38 @@ function contents(p, files, item) {
     }
     code.push({ path: f.name, text: f.data.toString('utf8').replaceAll('\0', ''), type: 'script' });
   }
+  const read = code.length;
   const about = p.ecosystem === 'npm' && files.find((f) => f.name === 'package.json');
   const manifest = about ? parseJson(about.data.toString('utf8')) : null;
   const scripts = manifest?.scripts && typeof manifest.scripts === 'object' ? manifest.scripts : {};
-  const install = RUNS.filter((k) => typeof scripts[k] === 'string' && scripts[k].trim()).map((k) => `${k}: ${cleanName(redact(scripts[k]), 200)}`);
+  const install = RUNS.filter((k) => typeof scripts[k] === 'string' && scripts[k].trim()).map((k) => p.local ? `package.json: ${k}` : `${k}: ${cleanName(redact(scripts[k]), 200)}`);
   if (p.ecosystem === 'npm' && !scripts.install && !scripts.preinstall && files.some((f) => f.name === 'binding.gyp')) install.push('install: node-gyp rebuild (because of binding.gyp)');
   if (p.builds) install.push('setup: the package is built on your computer, which runs its own code');
   // Python runs a line of a .pth file that starts with "import" each time it starts, for any program.
   const pth = code.filter((f) => f.path.endsWith('.pth') && /^import[ \t]/m.test(f.text)).map((f) => `${cleanName(f.path, 100)}: runs each time any Python program starts`);
   if (install.length || pth.length) out.push(finding('SL107', item, [...install, ...pth].join('; ')));
-  for (const k of RUNS) if (typeof scripts[k] === 'string') code.push({ path: `package.json ${k}`, text: scripts[k], type: 'script' });
+  const lifecycle = [];
+  for (const k of RUNS) if (typeof scripts[k] === 'string') lifecycle.push({ path: `package.json ${k}`, text: scripts[k], type: 'script' });
 
   // In a program such a line is often a help text. In a shell or install script it is what runs.
   const shell = (f) => !/\.(m?js|cjs|jsx|ts|mts|cts|py|rb|pl|php|lua)$/i.test(f.path);
-  const { danger: maybe } = checkText(code.filter((f) => !shell(f)));
+  // Recognize help messages in local files, but inspect lifecycle commands verbatim.
+  const options = { agentFiles: p.local };
+  const { danger: maybe } = checkText(code.filter((f) => !shell(f)), options);
   const mentions = maybe.filter((s) => s.includes('into an interpreter'));
-  const danger = [...checkText(code.filter(shell)).danger, ...maybe.filter((s) => !mentions.includes(s))];
+  const danger = [...checkText(lifecycle).danger, ...checkText(code.filter(shell), options).danger, ...maybe.filter((s) => !mentions.includes(s))];
   if (mentions.length) out.push(finding('SL109', item, `Found: ${mentions.slice(0, 5).join('; ')}${mentions.length > 5 ? `; and ${mentions.length - 5} more` : ''}.`));
   if (danger.length) out.push(finding('SL040', item, `Found: ${danger.slice(0, 5).join('; ')}${danger.length > 5 ? `; and ${danger.length - 5} more` : ''}.`));
-  const scrambled = code.filter((f) => (f.text.match(/\b_0x[0-9a-f]{4,}\b/g) ?? []).length >= 100);
+  const scrambled = [...code, ...lifecycle].filter((f) => (f.text.match(/\b_0x[0-9a-f]{4,}\b/g) ?? []).length >= 100);
   if (scrambled.length) out.push(finding('SL108', item, `Found in ${scrambled.slice(0, 3).map((f) => cleanName(f.path, 100)).join(', ')}${scrambled.length > 3 ? ` and ${scrambled.length - 3} more` : ''}.`));
   const needs = manifest ? Object.keys({ ...manifest.dependencies, ...manifest.optionalDependencies }).length : null;
-  return { findings: out, read: code.length, skipped, needs };
+  return { findings: out, read, skipped, needs };
 }
 
 /** What agents would load from a folder: skills, plugins, servers, hooks and instructions. */
-function agentThings(dir, home) {
+function agentThings(dir, home, tree = walk(dir)) {
   const root = fs.realpathSync.native(dir);
-  const r = scan({ home, cwd: root, projects: agentFolders(walk(root)).map((d) => path.join(root, d)), allProjects: false, published: true, saveState: false, env: {} });
+  const r = scan({ home, cwd: root, projects: agentFolders(tree.names).map((d) => path.join(root, d)), allProjects: false, published: true, saveState: false, env: {} });
   const here = (x) => x.source === root || x.source?.startsWith(root + path.sep);
   const tidy = (s) => s?.split(root + path.sep).join('').split(root).join('.');
   const short = (s) => s.replace(/(^|:)this repository\//, '$1'); // a plugin at the top puts this before each name
@@ -160,24 +165,102 @@ function agentThings(dir, home) {
   return {
     items: r.items.filter(here).map((i) => ({ client: i.client, kind: i.kind, name: short(i.name), source: rel(i.source) })),
     findings: r.findings.filter((f) => here(f) && !LISTED.has(f.rule)).map((f) => ({ ...f, item: f.item && short(f.item), source: rel(f.source), project: null, detail: tidy(f.detail) })),
-    cut: r.notFullySearched.length > 0,
+    cut: tree.cut || r.notFullySearched.length > 0,
   };
 }
 
 function walk(root) {
-  const out = [];
+  const tree = { names: [], cut: false, notOpened: 0 };
+  let entries = 0;
   const go = (dir, rel, depth) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (['.git', 'node_modules'].includes(e.name) || out.length > 100_000) continue;
-      if (e.isDirectory() && depth < 30) {
-        try {
-          go(path.join(dir, e.name), `${rel}${e.name}/`, depth + 1);
-        } catch { /* a folder that cannot be read */ }
-      } else out.push(rel + e.name);
+      if (++entries > 100_000) {
+        tree.cut = true;
+        break;
+      }
+      if (['.git', 'node_modules', '.venv', '__pycache__'].includes(e.name)) continue;
+      if (e.isDirectory()) {
+        if (depth >= 30) tree.cut = true;
+        else {
+          try {
+            go(path.join(dir, e.name), rel + e.name + '/', depth + 1);
+          } catch { tree.cut = true; }
+        }
+      } else if (e.isFile()) tree.names.push(rel + e.name);
+      else tree.notOpened++;
     }
   };
   go(root, '', 0);
-  return out;
+  return tree;
+}
+
+// Local package roots have no registry metadata. Reuse the archive checks without
+// resolving dependencies, following links, or reading arbitrary assets into memory.
+function localFolder(dir, home) {
+  const root = fs.realpathSync.native(dir);
+  const tree = walk(root);
+  const things = agentThings(root, home, tree);
+  const npm = tree.names.includes('package.json');
+  const python = tree.names.some((name) => /^(pyproject\.toml|setup\.py|setup\.cfg|__init__\.py|[^/]+\.dist-info\/METADATA)$/.test(name));
+  const result = { what: dir, version: null, from: 'folder', about: {}, ...things };
+  if (!npm && !python) return result;
+
+  const ecosystem = npm ? 'npm' : 'PyPI';
+  const about = { ecosystem, files: tree.names.length, codeRead: 0, codeSkipped: 0, notOpened: tree.notOpened, needs: null };
+  result.about = about;
+  let remaining = MAX_LOCAL;
+  let batch = [];
+  let bytes = 0;
+  function flush() {
+    if (!batch.length) return;
+    const inside = contents({ ecosystem, local: true }, batch, { client: 'published', scope: 'user' });
+    about.codeRead += inside.read;
+    about.needs ??= inside.needs;
+    result.findings.push(...inside.findings);
+    batch = [];
+    bytes = 0;
+  }
+  // Keep the npm manifest and native build marker in the first batch.
+  if (tree.names.includes('binding.gyp')) batch.push({ name: 'binding.gyp' });
+  const names = npm ? ['package.json', ...tree.names.filter((n) => n !== 'package.json')] : tree.names;
+  for (const name of names) {
+    const manifest = name === 'package.json';
+    const source = CODE.test(name);
+    if (!manifest && !source && path.extname(name)) continue;
+    const file = path.join(root, name);
+    let fd;
+    let data;
+    try {
+      fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      const stat = fs.fstatSync(fd);
+      if (!stat.isFile()) { about.notOpened++; continue; }
+      if (!manifest && !source) {
+        const prefix = Buffer.alloc(2);
+        fs.readSync(fd, prefix, 0, 2, 0);
+        if (prefix.toString() !== '#!') continue;
+      }
+      if (stat.size > Math.min(remaining, MAX_CODE)) {
+        if (manifest) about.notOpened++;
+        else about.codeSkipped++;
+        continue;
+      }
+      data = Buffer.alloc(stat.size);
+      if (fs.readSync(fd, data, 0, stat.size, 0) !== stat.size) { about.notOpened++; continue; }
+      if (manifest) parseJson(data.toString('utf8'));
+    } catch {
+      about.notOpened++;
+      continue;
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd);
+    }
+    if (bytes + data.length > MAX_CODE) flush();
+    batch.push({ name, data });
+    bytes += data.length;
+    remaining -= data.length;
+  }
+  flush();
+  result.cut ||= about.codeSkipped > 0 || about.notOpened > 0;
+  return result;
 }
 
 // The rules speak about things that are installed already. Here they are not.
@@ -204,7 +287,7 @@ export async function vet(words, { cwd, policy, now = Date.now(), hosts, osvUrl,
     fs.mkdirSync(home);
     fs.mkdirSync(dir);
     let r;
-    if (t.type === 'folder') r = { what: t.dir, version: null, from: 'folder', about: {}, ...agentThings(t.dir, home) };
+    if (t.type === 'folder') r = localFolder(t.dir, home);
     else if (t.type === 'github') {
       const name = `${t.owner}/${t.repo}`;
       onAsk?.(name, ['GitHub']);

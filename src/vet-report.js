@@ -10,8 +10,8 @@ export function vetVerdict(r) {
   if (r.findings.some((f) => f.rule === 'SL080')) return 'Do not install this.';
   if (r.findings.some(isBad('high'))) return 'Do not install this until you know why the problems below are there.';
   if (r.findings.some(isBad('medium'))) return 'Read the points below before you install this.';
-  if (r.cut) return 'Partial check. Some folders could not be searched.';
-  if (['folder', 'GitHub'].includes(r.from) && !r.items.length) return 'Insufficient coverage. No recognized agent files found.';
+  if (r.cut) return 'Partial check. Some files or folders were skipped.';
+  if (['folder', 'GitHub'].includes(r.from) && !r.items.length && !r.about.codeRead) return 'Insufficient coverage. No recognized agent files or package code found.';
   if (r.findings.some(isBad('low'))) return 'Review the low-severity findings below.';
   if (r.findings.some((f) => f.rule === 'SL043')) return 'Installer example found. Review it before running it.';
   return 'No warning signs found. That is not a promise that it is safe.';
@@ -28,11 +28,12 @@ export function vetText(r, { color = false, minSeverity = 'low', width = 100, no
   if (Number.isInteger(a.downloadsLastWeek)) out.push(`${some(a.downloadsLastWeek, 'download')} in the last week.`);
   if (a.codeRead !== undefined) out.push(`Read ${some(a.codeRead, 'code file')} of ${some(a.files, 'file')}. Nothing was installed or started.`);
   else if (!a.gone) out.push('Checked for agent files only. Other code and package advisories were not checked. Nothing was started.');
+  if (r.from === 'folder' && a.ecosystem) out.push('Local package check. Compiled binaries, dependencies and online advisories were not checked.');
   if (a.codeSkipped) out.push(`${some(a.codeSkipped, 'code file')} did not fit in the check and ${a.codeSkipped === 1 ? 'was' : 'were'} not read.`);
-  if (a.notOpened) out.push(`${some(a.notOpened, 'file')} with an unusual name or link ${a.notOpened === 1 ? 'was' : 'were'} not opened.`);
+  if (a.notOpened) out.push(`Skipped ${some(a.notOpened, 'entry', 'entries')} because of a link, unusual name or read error.`);
   if (a.needs) out.push(`It also installs ${some(a.needs, 'other package')}, and what those need. They were not checked.`);
   else if (r.from === 'PyPI' && !a.gone) out.push('Packages it needs are installed with it. They were not checked.');
-  if (r.cut) out.push('It is very large: some folders were not searched for instruction files.');
+  if (r.cut) out.push('Coverage is partial. Some files or folders were skipped.');
   if (r.items.length) {
     const kinds = Map.groupBy ? Map.groupBy(r.items, (i) => i.kind) : r.items.reduce((m, i) => m.set(i.kind, [...(m.get(i.kind) ?? []), i]), new Map());
     out.push('', bold('What it gives your agents'));
