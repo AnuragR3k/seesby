@@ -217,6 +217,118 @@ function insertMember(text, node, key, value) {
   return `${comma ? `${head.slice(0, last.end)},${head.slice(last.end)}` : head}${eol}${pad}${member}${eol}${indent(node.start)}${text.slice(close)}`;
 }
 
+// ---------- MCP servers, and removing what was added ----------
+
+/** Removes one setting or list entry. keys may end in the place in a list. Throws an EditError unless that is all that changes. */
+export function removeText(text, keys) {
+  try {
+    const { root, comments } = readNodes(text);
+    let node = root;
+    let found;
+    for (const key of keys) {
+      const list = node.items ?? node.members ?? [];
+      const at = node.items ? key : list.findIndex((m) => m.key === key);
+      if (!list[at]) throw new EditError(UNSURE);
+      found = { ...list[at], before: list[at - 1] };
+      node = node.items ? found : found.value;
+    }
+    const out = applyJson(text, found, {});
+
+    const wanted = parseJson(text);
+    const parent = valueAt(wanted, keys.slice(0, -1));
+    if (Array.isArray(parent)) parent.splice(keys.at(-1), 1);
+    else delete parent[keys.at(-1)];
+    if (!isDeepStrictEqual(parseJson(out), wanted) || !isDeepStrictEqual(readNodes(out).comments, comments)) throw new EditError(UNSURE);
+    return out;
+  } catch (e) {
+    throw e instanceof EditError ? e : new EditError(UNSURE);
+  }
+}
+
+const STRING = /"(?:[^"\\\n]|\\.)*"|'[^'\n]*'/y;
+const GAP = /(?:\s|\/\/.*|\/\*[^]*?\*\/|#.*)*/y; // spaces and comments, of JSON and of TOML
+const match = (re, text, at) => {
+  re.lastIndex = at;
+  return re.exec(text)?.[0];
+};
+
+/** Where each text in the list that opens at "open" starts and ends. */
+function listItems(text, open) {
+  if (text[open] !== '[') throw new EditError(UNSURE);
+  const items = [];
+  let i = open + 1;
+  for (;;) {
+    i += match(GAP, text, i).length;
+    if (text[i] === ']') return items;
+    const s = match(STRING, text, i);
+    if (!s) throw new EditError(UNSURE);
+    items.push([i, (i += s.length)]);
+    i += match(GAP, text, i).length;
+    if (text[i] === ',') i++;
+    else if (text[i] !== ']') throw new EditError(UNSURE);
+  }
+}
+
+/** Where the value of a setting starts, or null when it is not there. */
+function valueFrom(text, format, keys) {
+  if (format === 'json') return valueAt(parseJson(text), keys) === undefined ? null : locateJson(text, keys).value.start;
+  const line = tomlLine(text, keys);
+  if (line === -1) return null;
+  const rows = text.split('\n');
+  const from = valueStart(rows[line]);
+  return rows.slice(0, line).reduce((n, r) => n + r.length + 1, 0) + from + rows[line].slice(from).match(/^\s*/)[0].length;
+}
+
+/**
+ * Gives an MCP server another command: the first "drop" arguments go, and "put" comes in front.
+ * keys lead to the server. Throws an EditError unless that is all that changes.
+ */
+export function editServer(text, format, keys, { command, drop = 0, put = [] }) {
+  const { parse, comments } = FORMATS[format];
+  try {
+    const at = valueFrom(text, format, [...keys, 'command']);
+    const old = at === null ? undefined : match(STRING, text, at);
+    if (!old) throw new EditError(UNSURE);
+    // The same quotes as before, so that turning it back gives the same file.
+    const quote = (s) => (old[0] === "'" && !/['\n]/.test(s) ? `'${s}'` : JSON.stringify(s));
+    const eol = text.includes('\r\n') ? '\r\n' : '\n';
+    const cuts = [[at, at + old.length, quote(command)]];
+    const list = valueFrom(text, format, [...keys, 'args']);
+    if (list === null) {
+      // After the command: in JSON right behind it, in TOML on the next line.
+      const end = format === 'json' ? at + old.length : (text + '\n').indexOf('\n', at) - (eol === '\r\n' && text.includes('\n', at) ? 1 : 0);
+      const args = `[${put.map(quote).join(', ')}]`;
+      cuts.push([end, end, format === 'json' ? `, "args": ${args}` : `${eol}args = ${args}`]);
+    } else {
+      const items = listItems(text, list);
+      if (drop > items.length) throw new EditError(UNSURE);
+      if (drop) {
+        const [from, to] = [items[0][0], drop < items.length ? items[drop][0] : items[drop - 1][1]];
+        if (text.slice(from, to).replace(new RegExp(STRING.source, 'g'), '').replace(/[\s,]/g, '')) throw new EditError(UNSURE);
+        cuts.push([from, to, '']);
+      }
+      if (put.length) {
+        const first = items[0]?.[0] ?? list + 1;
+        const indent = text.slice(text.lastIndexOf('\n', first) + 1, first);
+        // One under the other when the list is written so, else on the same line.
+        const sep = items.length && !indent.trim() ? `,${eol}${indent}` : ', ';
+        cuts.push([first, first, put.map(quote).join(sep) + (items.length ? sep : '')]);
+      }
+    }
+    let out = text;
+    for (const [s, e, add] of cuts.sort((a, b) => b[0] - a[0])) out = out.slice(0, s) + add + out.slice(e);
+
+    const wanted = parse(text);
+    const server = valueAt(wanted, keys);
+    server.args = [...put, ...(server.args ?? []).slice(drop)];
+    server.command = command;
+    if (!isDeepStrictEqual(parse(out), wanted) || !isDeepStrictEqual(comments(out), comments(text))) throw new EditError(UNSURE);
+    return out;
+  } catch (e) {
+    throw e instanceof EditError ? e : new EditError(UNSURE);
+  }
+}
+
 // ---------- TOML: only text values on one line ----------
 
 /** Adds "name = true" or "name = false" to a [table], and the table if it is not there. keys: [table, name]. */
@@ -254,7 +366,8 @@ export function addToml(text, [name, key], value) {
   }
 }
 
-function locateToml(text, keys) {
+/** The line a TOML setting is on, or -1. */
+function tomlLine(text, keys) {
   const lists = new Map(); // how often each [[name]] was seen
   const seen = new Set();
   const full = (names) => names.reduce((out, k) => {
@@ -277,6 +390,11 @@ function locateToml(text, keys) {
     if (n.header) table = at;
     else if (isDeepStrictEqual(at, keys)) line = n.line;
   });
+  return line;
+}
+
+function locateToml(text, keys) {
+  const line = tomlLine(text, keys);
   if (line === -1) throw new EditError(UNSURE);
   const rows = text.split('\n');
   const begin = rows.slice(0, line).reduce((n, r) => n + r.length + 1, 0);

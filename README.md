@@ -141,8 +141,8 @@ first scan that finds them unchanged, or once you approve them again.
 
 ## Blocking what you have not approved
 
-A scan tells you afterwards. With `seesby guard`, Claude Code asks Seesby before it runs a
-tool, a command or opens a file:
+A scan tells you afterwards. With the guard on, Claude Code, Codex and Cursor ask Seesby
+before they run a tool, a command or open a file:
 
 | | |
 | --- | --- |
@@ -151,15 +151,26 @@ tool, a command or opens a file:
 | Stopped | Deleting your home folder, a system folder or a disk, and commands hidden with base64 |
 | Stopped | An agent that approves things for itself, or changes what Seesby remembers |
 | You are asked | Reading a `.env` file, and running a script straight from the internet |
-| You are asked | Changing Claude Code's own settings, or files that start by themselves such as `.bashrc` |
+| You are asked | Changing an agent's own settings, or files that start by themselves such as `.bashrc` |
 
 ```bash
 npm install -g seesby
 seesby scan
+seesby guard on
+seesby guard on --write
 ```
 
-What is there at that first scan counts as approved. Then add this to
-`~/.claude/settings.json`:
+What is there at that first scan counts as approved. `guard on` only shows what it would add
+to each agent's settings. With `--write` it adds it, keeps a copy of the old file, and leaves
+your other hooks as they are. `seesby guard off --write` takes it out again. For one agent, add
+`--agent claude-code`, `--agent codex` or `--agent cursor`.
+
+- **Codex** runs a new hook only after you trust it: open Codex and type `/hooks`. A hook there
+  cannot ask you, so what would be a question is stopped, with the reason.
+- **Cursor** can ask you about commands and MCP tools. For other files it stops instead of asking.
+  This part follows Cursor's documentation and has not been tried in Cursor itself yet. The
+  documentation does not say whether a hook's "allow" also skips Cursor's own question.
+- **Claude Code** can also be set by hand, in `~/.claude/settings.json`:
 
 ```json
 {
@@ -195,7 +206,7 @@ To also enforce [your company's rules](#your-companys-own-rules), use the comman
 `seesby guard --policy /path/to/policy.json`. A server that is not allowed there is stopped
 even if someone approved it, and so is opening a file named in `"protectFiles"`.
 
-When Seesby finds nothing wrong, Claude Code's own permission rules decide as before: the
+When Seesby finds nothing wrong, Claude Code's and Codex's own permission rules decide as before: the
 guard never allows more. If it cannot do its check, the tool is blocked.
 
 It cannot look inside a connector of your Claude account, such as Gmail. Claude Code asks you
@@ -208,6 +219,30 @@ This needs Claude Code 2.1.274 or later. An older one asks once in each session.
 It is a net for accidents and simple attacks, not a wall. It reads a command, not what a
 program does once it runs, so a script that an agent writes and then starts can still open
 any file you can. For work you do not trust, use a sandbox or another computer as well.
+
+### Watching the tools of a running server
+
+A server can offer other tools tomorrow than the ones you looked at today, with the same
+settings. The relay sits between the agent and a local MCP server and watches for that:
+
+```bash
+seesby guard on --relay notes --write
+seesby relay
+seesby relay approve notes
+```
+
+The tools it sees the first time count as approved, unless their text carries hidden orders.
+A tool that is new or changed later is held back: the agent does not see it and cannot call
+it until you approve it. `seesby relay` lists what waits. It keeps only names, dates and
+short hashes in `~/.seesby/relay`. It does not work yet for servers with a web address, and
+has not been tried on Windows. A server started with another command counts as a new one.
+
+### What your agents did
+
+`seesby activity` lists the latest actions the guard and the relay saw, and what was stopped:
+the time, the agent, the tool, and the command or file, with known kinds of passwords left
+out. It never holds a tool's input or its answer. The list stays in `~/.seesby/record.jsonl`
+on this computer. A call that goes through both the guard and the relay is listed twice.
 
 ## Accepting a warning
 

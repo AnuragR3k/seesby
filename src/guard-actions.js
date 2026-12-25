@@ -37,7 +37,7 @@ const KEYS = [
 // A .env in a project often has to be read, so a person decides.
 const ENV = /(^|\/)\.env(\.(?!example$|sample$|template$|dist$|defaults?$|test$)[\w-]+)*$|(^|\/)\.envrc$/i;
 const OURS = /(^|\/)\.(seesby|strayload)(\/|$)/i;
-const SETTINGS = /(^|\/)(\.claude\/settings(\.local)?\.json|\.claude\.json|managed-settings\.json|managed-settings\.d\/.*)$/i;
+const SETTINGS = /(^|\/)(\.claude\/settings(\.local)?\.json|\.claude\.json|managed-settings\.json|managed-settings\.d\/.*|\.codex\/(hooks\.json|config\.toml)|\.cursor\/(hooks|mcp|permissions|cli-config|cli|sandbox)\.json)$/i;
 // Files that are run by themselves later, by a shell, the system or Git.
 const STARTS = /(^|\/)(\.(bashrc|bash_profile|bash_login|profile|zshrc|zprofile|zshenv|zlogin)|\.config\/fish\/config\.fish|\.ssh\/authorized_keys|\.ssh\/config|\.config\/(autostart|systemd\/user)\/.+|Library\/LaunchAgents\/.+|etc\/(cron[\w.]*|crontab|profile|rc\.local|systemd)(\/.*)?|\.git\/hooks\/[^/]+(?<!\.sample)|Microsoft\.PowerShell_profile\.ps1|Start Menu\/Programs\/Startup\/.+)$/i;
 
@@ -83,7 +83,7 @@ export function fileKind(word, place) {
   if (key) return { kind: 'key', what: key[1] };
   // A pattern such as ~/.ssh/* or ~/.ssh/id_? opens every file that fits.
   if (/[*?[]/.test(word) && /(^|\/)\.(ssh|gnupg|aws)\/[^/]*[*?[][^/]*$/i.test(slashes(resolve(word, place))) && !/\.pub$/.test(word)) return { kind: 'key', what: 'your keys' };
-  if (is(SETTINGS)) return { kind: 'settings', what: 'the settings that say what Claude Code may do' };
+  if (is(SETTINGS)) return { kind: 'settings', what: 'the settings that say what an AI agent may do' };
   if (is(STARTS)) return { kind: 'starts', what: 'a file that is run by itself later' };
   if (is(ENV) || (/[*?[]/.test(word) && /(^|\/)\.env[^/]*$/i.test(word))) return { kind: 'env', what: 'a .env file, which often holds passwords' };
   return null;
@@ -140,8 +140,10 @@ function judgeProgram({ name, args }, cmd, place) {
     const rest = words.slice(at + 1);
     const verb = rest.find((w) => !w.startsWith('-'));
     if (['approve', 'accept'].includes(verb)) return deny('only the user may approve something or accept a warning.');
-    // Only Claude Code itself may tell the guard that the user said yes.
-    if (verb === 'guard' && !['log', 'try', 'connectors', 'forget'].includes(rest[rest.indexOf('guard') + 1])) return deny('only Claude Code itself may run this.');
+    if (verb === 'relay' && rest.includes('approve')) return deny('only the user may approve something or accept a warning.');
+    if (verb === 'guard' && ['on', 'off'].includes(rest[rest.indexOf('guard') + 1])) return deny('only the user may switch the guard on or off.');
+    // Only the app itself may tell the guard that the user said yes.
+    if (verb === 'guard' && !['log', 'try', 'connectors', 'forget'].includes(rest[rest.indexOf('guard') + 1])) return deny('only the AI app itself may run this.');
     if (rest.includes('--write')) return ask('this lets Seesby change settings.');
   }
   if (name === 'crontab' && !args.includes('-l')) return ask('this changes what runs by itself on this computer.');

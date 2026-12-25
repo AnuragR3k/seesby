@@ -17,6 +17,7 @@ export function publicItem(it) {
       envKeys: Object.keys(d.env ?? {}),
       headerKeys: Object.keys(d.headers ?? {}),
       disabled: d.disabled,
+      ...(d.relayed ? { relayed: true } : {}),
       powers: serverPowers(it),
     });
   } else if (it.kind === 'hook') {
