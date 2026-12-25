@@ -29,6 +29,8 @@ export function mcpServerItems(servers, ctx) {
   if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return [];
   return few(Object.entries(servers)).map(([name, cfg]) => {
     cfg = cfg && typeof cfg === 'object' ? cfg : {};
+    const relayed = throughRelay(cfg);
+    cfg = relayed ?? cfg;
     const url = cfg.url ?? cfg.serverUrl ?? cfg.httpUrl ?? null;
     const transport = cfg.type ?? cfg.transport ?? (url ? 'http' : 'stdio');
     const details = {
@@ -44,9 +46,19 @@ export function mcpServerItems(servers, ctx) {
       ...(typeof cfg.headersHelper === 'string' ? { headersHelper: cfg.headersHelper } : {}), // a command that Claude Code runs
     };
     // Where it starts, to find its script. Not part of the hash: older scans lack it.
-    const start = { cwd: typeof cfg.cwd === 'string' ? cfg.cwd : null, pluginRoot: ctx.pluginRoot ?? null, called: name };
+    const start = { cwd: typeof cfg.cwd === 'string' ? cfg.cwd : null, pluginRoot: ctx.pluginRoot ?? null, called: name, ...(relayed ? { relayed: true } : {}) };
     return makeItem({ ...ctx, kind: 'mcp-server', name, hashInput: details, details: { ...details, ...start } });
   });
+}
+
+/**
+ * A server that "seesby guard on --relay" put behind the relay, as it was before: what counts is what
+ * the relay starts. Only the plain word seesby, as a path could lead to another program.
+ */
+function throughRelay(cfg) {
+  const a = Array.isArray(cfg.args) ? cfg.args : [];
+  if (cfg.command !== 'seesby' || a[0] !== 'relay' || a[1] !== '--name' || a[3] !== '--' || typeof a[4] !== 'string') return null;
+  return { ...cfg, command: a[4], args: a.slice(5) };
 }
 
 /** Nobody has this many in one file. The scan then says that it could not read the file. */

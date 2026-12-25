@@ -150,7 +150,7 @@ test('relay: each app and file form is wrapped, and off gives back the same byte
   const on = run(true, { ...opts, write: true });
   assert.equal(on.code, 0, on.out);
   assert.match(on.out, /is in 4 places/);
-  assert.match(on.out, /seesby scan/);
+  assert.doesNotMatch(on.out, /seesby scan/); // a scan looks through the relay
   const wrapped = ['relay', '--name', 'notes', '--', 'npx', 'notes-mcp'];
   assert.deepEqual(parseToml(read('.codex/config.toml')).mcp_servers.notes, { command: 'seesby', args: wrapped, env: { A: '1' } });
   assert.deepEqual(parseJson(read('.cursor/mcp.json')).mcpServers.notes, { command: 'seesby', args: [...wrapped, '-x'], env: { A: '1' } });

@@ -275,7 +275,7 @@ export function runSwitch({ on, agents = [], relay = [], write = false, home = o
       const copy = backup(file);
       writeFix({ source: file, target, text }, copy);
       done(copy, target.real);
-      if (on) say('  Its entry changed, so the next "seesby scan" shows it as changed. Approve it once.');
+      if (on && program !== 'seesby') say('  Its entry changed, so the next "seesby scan" shows it as changed. Approve it once.');
     });
   };
 

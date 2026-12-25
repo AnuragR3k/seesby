@@ -23,6 +23,8 @@ import { vetBlocks, vetJson, vetText } from '../src/vet-report.js';
 import { GuardError, judge, setup } from '../src/guard.js';
 import { answerFor, appOf, forLog, judgeFor } from '../src/guard-apps.js';
 import { SwitchError, runSwitch } from '../src/switch.js';
+import { runRelay } from '../src/relay.js';
+import { approveRelay, relayText } from '../src/relay-store.js';
 import { noteCall, readRecord, recordJson, recordText } from '../src/record.js';
 import { forget, noteRan, yesText } from '../src/guard-yes.js';
 import { noteStop, readStops, stopsText } from '../src/guard-log.js';
@@ -46,6 +48,7 @@ Usage:
   seesby catalog [share <name> | use <name>] [--write]
   seesby guard [log | try <command> | connectors | forget <name>] [--policy <file>]
   seesby guard on|off [--agent <name>] [--relay <server>] [--write]
+  seesby relay [approve <server> [tool...]]
   seesby activity [--json]
   seesby send <address> [--name <name>]
   seesby rules
@@ -190,7 +193,8 @@ function parseArgs(argv) {
   if (o.sarif && !['scan', 'check'].includes(o.cmd)) throw new Error('--sarif only works with scan and check');
   if (o.write && !['setup', 'fix', 'catalog', 'guard'].includes(o.cmd)) throw new Error('--write only works with setup, fix, catalog and guard on or off');
   if ((o.about || o.catalog) && o.cmd !== 'catalog') throw new Error('--about and --catalog only work with catalog');
-  if (o.agents.length && !['setup', 'catalog'].includes(o.cmd)) throw new Error('--agent only works with setup and catalog');
+  if (o.agents.length && !['setup', 'catalog', 'guard'].includes(o.cmd)) throw new Error('--agent only works with setup, catalog and guard');
+  if (o.relay.length && !(o.cmd === 'guard' && ['on', 'off'].includes(o.names[0]))) throw new Error('--relay only works with guard on and guard off');
   if ((o.undo || o.reason) && o.cmd !== 'accept') throw new Error('--undo and --reason only work with accept');
   if ((o.for || o.by || o.out) && o.cmd !== 'report') throw new Error('--for, --by and --out only work with report');
   if (o.policy && !['scan', 'report', 'check', 'guard', 'send', 'vet'].includes(o.cmd)) throw new Error('--policy only works with scan, report, check, guard, send and vet');
@@ -265,6 +269,27 @@ function note(home, app, input, call, d, stdout) {
   // An app that cannot ask was told no.
   const result = !d ? 'allowed' : d.decision === 'ask' && /"(permission|permissionDecision)":"ask"/.test(stdout) ? 'asked' : 'stopped';
   noteCall(home, { client: app, server: input.mcp_server_name ?? server, tool: tool ?? call.tool_name, result, reason: d?.reason, what: command ?? file_path ?? file ?? url });
+}
+
+/** Started by an AI app: relay --name <server> -- <command...>. In a terminal: relay, or relay approve <server>. */
+async function relayCommand(args) {
+  const home = os.homedir();
+  const say = (s) => process.stdout.write(s + '\n');
+  const [first, name, ...more] = args;
+  if (!args.length) {
+    say(relayText(home));
+    return 0;
+  }
+  if (first === '--name' && name && more[0] === '--' && more[1]) return runRelay({ name, command: more[1], args: more.slice(2), onCall: (call) => noteCall(home, call) });
+  if (first === 'approve' && name && !name.startsWith('-')) {
+    const done = approveRelay(home, name, more);
+    if (!done) say(`The relay has not seen a server called ${cleanName(name)}. See: ${COMMAND} relay`);
+    else if (done.unknown.length) say(`Nothing is waiting under: ${done.unknown.map((n) => cleanName(n)).join(', ')}. Nothing was approved. See: ${COMMAND} relay`);
+    else say(done.approved.length ? `Approved for ${cleanName(name)}: ${done.approved.map((n) => cleanName(n)).join(', ')}.\nRestart the AI app, or reload its MCP servers, to see them.` : `Nothing is waiting for ${cleanName(name)}.`);
+    return done && !done.unknown.length ? 0 : 1;
+  }
+  process.stderr.write(`Use: ${COMMAND} relay, or ${COMMAND} relay approve <server> [tool...]\n`);
+  return 1;
 }
 
 function runActivity(o) {
@@ -424,6 +449,8 @@ async function runVet(o) {
 }
 
 async function main() {
+  // What comes after the name belongs to the server, not to Seesby.
+  if (process.argv[2] === 'relay' && !['-h', '--help'].includes(process.argv[3])) return relayCommand(process.argv.slice(3));
   let o;
   try {
     o = parseArgs(process.argv.slice(2));
