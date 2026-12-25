@@ -74,8 +74,8 @@ export async function fetchRules({ url, key }) {
   return d.rules && { policy: d.rules.policy, catalog: typeof d.rules.catalog === 'string' ? d.rules.catalog : null };
 }
 
-/** rules: which rules the scan was made with. */
-export async function sendScan({ url, key, id, name, scan, rules = null }) {
-  const res = await ask(url, key, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Seesby-Computer': id }, body: JSON.stringify({ name, scan, rules }) });
+/** rules: which rules the scan was made with. stops: from stopsToSend(). */
+export async function sendScan({ url, key, id, name, scan, rules = null, stops }) {
+  const res = await ask(url, key, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Seesby-Computer': id }, body: JSON.stringify({ name, scan, rules, stops }) });
   await res.body?.cancel();
 }

@@ -89,7 +89,15 @@ export function fileKind(word, place) {
   return null;
 }
 
-const shown = (word, { home }) => cleanName(tilde(word, home), 200);
+/**
+ * The file in a word of a command, for the reason. The word may be a whole line of code, and
+ * reasons go to the company's server, so only the part that names the file is said.
+ */
+function shown(word, place) {
+  let name = word;
+  if (!place.exact && /[\s'"`()<>,;=|&]/.test(word)) name = word.split(/[\s'"`()<>,;=|&]+/).find((w) => w && fileKind(w, place)) ?? 'A file in this command';
+  return cleanName(tilde(name, place.home), 200);
+}
 
 function openFile(word, writes, place) {
   const k = fileKind(word, place);
@@ -237,6 +245,7 @@ export function judgeAction(tool, input, place) {
     return v;
   };
   if (['Bash', 'PowerShell', 'Monitor'].includes(tool)) return tool === 'Monitor' && input?.command === undefined ? null : judgeCommand(tool === 'PowerShell' ? need(input?.command).replace(/\\/g, '/').replace(/`(?=\S)/g, '') : need(input?.command), place);
+  place = { ...place, exact: true }; // these name one file, which may have spaces in it
   if (tool === 'Read') return openFile(need(input?.file_path), false, place);
   if (['Edit', 'Write', 'MultiEdit'].includes(tool)) return openFile(need(input?.file_path), true, place);
   if (tool === 'NotebookEdit') return openFile(need(input?.notebook_path), true, place);

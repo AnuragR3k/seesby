@@ -15,6 +15,7 @@ import { runCatalog } from '../src/catalog-command.js';
 import { runFix } from '../src/fix.js';
 import { SetupError, runSetup } from '../src/setup.js';
 import { SendError, computerId, fetchRules, sendScan, serverUrl } from '../src/send.js';
+import { STOP_DAYS, stopsToSend } from '../src/stops.js';
 import { keepRules, openRules, rulesFromFile, savedRules, teamRulesPath } from '../src/team-rules.js';
 import { vet } from '../src/vet.js';
 import { VetError } from '../src/registry.js';
@@ -105,8 +106,9 @@ own settings, and exits 2 on a high or critical problem. For pull requests.
 
 seesby send gives a scan of this computer, as "scan --json" shows it, to your company's
 Seesby Team server, with the key in SEESBY_KEY. When the server has rules of your
-company, scan, report and guard on this computer use them from then on. Nothing is
-sent to anyone else.
+company, scan, report and guard on this computer use them from then on. It also sends
+what the guard stopped or asked about in the last 30 days and why, and how many actions
+there were, but never the commands themselves. Nothing is sent to anyone else.
 
 Live check (off by default):
   --live               Ask each MCP server for its tools and report changes since
@@ -424,8 +426,10 @@ async function runSend(o) {
   const used = o.policy ? rulesFromFile(o.policy) : now;
   const result = scan({ projects: o.projects, allProjects: !o.onlyCwd, saveState: false, policy: used?.rules });
   const name = o.name ?? os.hostname();
-  await sendScan({ url, key, name, id: computerId(path.join(home, '.seesby', 'computer.json')), rules: used?.id, scan: JSON.parse(toJson(result)) });
+  const stops = stopsToSend(home);
+  await sendScan({ url, key, name, stops, id: computerId(path.join(home, '.seesby', 'computer.json')), rules: used?.id, scan: JSON.parse(toJson(result)) });
   say(`Sent the scan of "${cleanName(name, 100)}" to ${url.host}: ${result.items.length} things agents can load, ${result.findings.length} findings. To read what is sent: ${COMMAND} scan --json --no-save`);
+  if (stops.list.length) say(`Also sent: what the guard stopped or asked about in the last ${STOP_DAYS} days (${stops.list.length}), with the reason. The commands themselves stay on this computer. To see them: ${COMMAND} activity`);
   return 0;
 }
 
