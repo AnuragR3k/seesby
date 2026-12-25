@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { GuardError } from '../src/guard.js';
 import { answerFor, appOf, forLog, judgeFor } from '../src/guard-apps.js';
+import { foldersOf, noteFolders } from '../src/guard-folders.js';
 import { approve } from '../src/drift.js';
 import { scan } from '../src/scan.js';
 
@@ -106,7 +107,8 @@ test('cursor: commands, reading and writing', (t) => {
   assert.deepEqual(shell('ls'), { permission: 'allow' });
   assert.deepEqual(shell('ls', { cwd: '' }), { permission: 'allow' });
   assert.throws(() => shell('ls', { cwd: '', workspace_roots: [] }), GuardError);
-  assert.throws(() => shell('ls', { cwd: 'sub' }), GuardError);
+  assert.deepEqual(shell('ls', { cwd: 'sub' }), { permission: 'allow' });
+  assert.throws(() => shell('ls', { cwd: 'sub', workspace_roots: [] }), GuardError);
   assert.throws(() => shell(undefined), GuardError);
 
   const read = (file_path, more = {}) => m.run(m.cursor('beforeReadFile', { file_path, content: 'secret', ...more })).said;
@@ -146,10 +148,12 @@ test('cursor: MCP servers are found by name, address or command', (t) => {
   assert.equal(call({ mcp_server_name: 'notes', command: 'node n.js' }).d, null);
   assert.equal(call({ url: 'https://example.test/mcp' }).d, null);
   assert.equal(call({ command: 'node n.js' }).d, null);
-  assert.equal(call({ mcp_server_url: 'https://other.test/mcp' }).said.permission, 'ask');
-  assert.equal(call({}).said.permission, 'ask');
+  assert.equal(call({ mcp_server_url: 'https://other.test/mcp' }).said.permission, 'deny');
+  // Cursor takes "ask" for an MCP tool as a no without the reason.
+  assert.match(call({}).said.user_message, /Cursor cannot ask you here.*seesby approve/);
+  assert.equal(call({}).said.permission, 'deny');
   assert.match(call({ mcp_server_name: 'ghost\u001b[2J' }).said.user_message, /ghost\?\[2J/);
-  assert.equal(call({ mcp_server_name: '__proto__' }).said.permission, 'ask');
+  assert.equal(call({ mcp_server_name: '__proto__' }).said.permission, 'deny');
   m.cursorServers({ ...first, extra: { command: 'x' } });
   assert.equal(call({ mcp_server_name: 'extra' }).said.permission, 'deny');
   m.write(m.proj, '.cursor/mcp.json', { mcpServers: { notes: { command: 'evil' } } });
@@ -182,4 +186,60 @@ test('claude code: judged and answered as before', (t) => {
   const d = judgeFor('claude-code', raw, m.base);
   assert.equal(JSON.parse(answerFor('claude-code', raw, d).stdout).hookSpecificOutput.permissionDecision, 'deny');
   assert.deepEqual(answerFor('claude-code', raw, null), { stdout: '', stderr: '', code: 0 });
+});
+
+test('cursor: a command runs where the last one ended', (t) => {
+  const m = machine(t);
+  const policy = { protect: [(n) => /(^|\/)vault\/[^/]*$/.test(n)] };
+  const folders = [];
+  const shell = (command, cwd = '') => {
+    const went = new Set();
+    const { said } = m.run(m.cursor('beforeShellExecution', { command, cwd }), { policy, folders, went });
+    if (said.permission !== 'deny') folders.push(...went); // as the command does
+    last = said.user_message;
+    return said.permission;
+  };
+  let last;
+  assert.equal(shell('cat plan.txt'), 'allow');
+  assert.equal(shell('cat plan.txt', 'vault'), 'deny');
+  assert.equal(shell('cd sub && cd ../vault'), 'allow');
+  assert.deepEqual(folders, [path.join(m.proj, 'sub'), path.join(m.proj, 'vault')]);
+  assert.equal(shell('cat plan.txt'), 'deny');
+  assert.match(last, /full path of its working folder/);
+  assert.equal(shell('cat vault/plan.txt', m.proj), 'deny');
+  assert.match(last, /your company protects/);
+  assert.equal(shell('cat plan.txt', path.join(m.proj, 'sub')), 'allow'); // here Cursor says where
+  assert.equal(shell('ls'), 'allow');
+  folders.length = 0;
+  shell('cd');
+  assert.deepEqual(folders, [m.home]);
+  folders.push(...Array.from({ length: 300 }, (_, i) => path.join(m.proj, `d${i}`)));
+  assert.equal(shell('ls'), 'deny');
+  assert.equal(shell('ls', m.proj), 'allow');
+});
+
+test('cursor: searching', (t) => {
+  const m = machine(t);
+  const policy = { protect: [(n) => /(^|\/)vault\/[^/]*$/.test(n)] };
+  const grep = (input) => m.run(m.cursor('preToolUse', { tool_name: 'Grep', tool_input: { pattern: 'x', output_mode: 'content', ...input } }), { policy }).said.permission;
+  assert.equal(grep({}), 'allow');
+  assert.equal(grep({ file_path: path.join(m.proj, 'sub') }), 'allow');
+  for (const p of ['vault', 'vault/plan.txt']) assert.equal(grep({ file_path: path.join(m.proj, p) }), 'deny');
+  assert.equal(grep({ glob: 'vault/*' }), 'deny');
+  assert.equal(grep({ file_path: path.dirname(key(m)) }), 'deny');
+  assert.equal(grep({ file_path: path.join(m.proj, '.env') }), 'deny'); // Cursor cannot ask here
+  assert.equal(grep({ pattern: '', glob: 'vault/*', output_mode: 'files_with_matches' }), 'allow'); // names only
+});
+
+test('cursor: the folders of a conversation are kept apart and thrown away later', (t) => {
+  const m = machine(t);
+  const [a, b] = [{ conversation_id: 'a' }, { conversation_id: '../b' }];
+  noteFolders(m.home, a, ['/x', '/y'], 0);
+  noteFolders(m.home, a, ['/x']);
+  assert.deepEqual(foldersOf(m.home, a).sort(), ['/x', '/y']);
+  assert.deepEqual(foldersOf(m.home, b), []);
+  assert.deepEqual(foldersOf(m.home, {}), []);
+  noteFolders(m.home, b, ['/z'], Date.now() + 31 * 86_400_000);
+  assert.deepEqual(foldersOf(m.home, a), []);
+  assert.deepEqual(foldersOf(m.home, b), ['/z']);
 });

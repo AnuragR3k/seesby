@@ -27,7 +27,7 @@ const AGENTS = {
     version: 1,
     hooks: (cmd) => {
       const hook = { command: `${cmd} guard --agent cursor`, timeout: 30, failClosed: true };
-      return { beforeShellExecution: [hook], beforeMCPExecution: [hook], beforeReadFile: [hook], preToolUse: [{ ...hook, matcher: 'Write|Delete' }] };
+      return { beforeShellExecution: [hook], beforeMCPExecution: [hook], beforeReadFile: [hook], preToolUse: [{ ...hook, matcher: 'Write|Delete|Grep' }] };
     },
   },
   codex: {

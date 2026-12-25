@@ -7,13 +7,16 @@ import { GuardError, answer, judge, toolPrefix } from './guard.js';
 import { cleanName } from './util.js';
 
 const NAMES = { 'claude-code': 'Claude Code', cursor: 'Cursor', codex: 'Codex' };
-// The Cursor events Seesby answers, and the only two where Cursor can ask the user.
+// The Cursor events Seesby answers, and the only one where Cursor asks the user. For an MCP
+// tool Cursor 3.36 takes "ask" as a no and drops the reason, so there Seesby says no itself.
 // Cursor also runs hooks written for Claude Code, unless that is switched off, so this
 // may be called there twice, or without a hook of Cursor's own.
 const eventOf = (raw) => (raw?.hook_event_name === 'PreToolUse' ? 'preToolUse' : raw?.hook_event_name);
 const EVENTS = ['beforeShellExecution', 'beforeMCPExecution', 'beforeReadFile', 'preToolUse'];
-const CAN_ASK = ['beforeShellExecution', 'beforeMCPExecution'];
+const CAN_ASK = ['beforeShellExecution'];
 const MAX_PATHS = 1000;
+const MAX_FOLDERS = 200;
+const NOWHERE = { decision: 'deny', reason: 'Seesby: this command may open a file it should not, depending on the folder it runs in, and Cursor did not say which one that is. Run it again with the full path of its working folder.' };
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const text = (v) => (typeof v === 'string' && v ? v : null);
@@ -82,7 +85,19 @@ function cursor(raw, opts) {
   // A full path needs no working folder. A short one without it cannot be placed.
   const file = (tool_name, file_path) => judge({ tool_name, cwd: cwd ?? (text(file_path) && isFull(file_path) ? path.dirname(file_path) : undefined), tool_input: { file_path } }, mine);
 
-  if (event === 'beforeShellExecution') return shell(raw.command, cwd, mine);
+  // Without a full folder the command runs where the last one ended. That may be any folder
+  // this conversation went into (opts.folders), so it must be fine in all of them.
+  const run = (command, dir) => {
+    if (dir && isFull(dir)) {
+      opts.went?.add(dir);
+      return shell(command, dir, mine);
+    }
+    const all = [...new Set([cwd && isFull(cwd) ? cwd : roots[0], ...(opts.folders ?? [])])].map((d) => (d && dir ? path.join(d, dir) : d));
+    if (dir) for (const d of all) if (d) opts.went?.add(d);
+    const said = all.length > MAX_FOLDERS ? [null, NOWHERE] : all.map((d) => shell(command, d, mine));
+    return said.every((d) => d?.decision === said[0]?.decision) ? said[0] : NOWHERE;
+  };
+  if (event === 'beforeShellExecution') return run(raw.command, local(raw.cwd));
   if (event === 'beforeReadFile') return file('Read', local(raw.file_path));
   if (event === 'beforeMCPExecution') {
     const tool = text(raw.tool_name);
@@ -93,7 +108,7 @@ function cursor(raw, opts) {
   }
   const tool = text(raw.tool_name);
   if (!tool) throw new GuardError('Cursor did not say which tool it runs.');
-  if (!['Shell', 'Read', 'Write', 'Delete'].includes(tool)) return null;
+  if (!['Shell', 'Read', 'Write', 'Delete', 'Grep'].includes(tool)) return null;
   let input = raw.tool_input;
   if (typeof input === 'string') {
     try {
@@ -102,12 +117,17 @@ function cursor(raw, opts) {
       input = null;
     }
   }
-  // Commands and reading have events of their own, where Cursor can ask. Here only a clear no counts.
+  // Commands and reading have events of their own. Here only a clear no counts.
   if (tool === 'Shell' || tool === 'Read') {
-    const d = tool === 'Shell' ? shell(input?.command, local(input?.working_directory) ?? cwd, mine) : file('Read', local(input?.file_path) ?? local(input?.path));
+    const d = tool === 'Shell' ? run(input?.command, local(input?.working_directory) ?? local(input?.cwd) ?? local(raw.cwd)) : file('Read', local(input?.file_path) ?? local(input?.path));
     return d?.decision === 'deny' ? d : null;
   }
   const target = local(input?.file_path) ?? local(input?.path);
+  if (tool === 'Grep') {
+    // Cursor lists files with it too, by an empty pattern. That shows names only.
+    if (input?.pattern === '' && input.output_mode === 'files_with_matches') return null;
+    return judge({ tool_name: 'Grep', cwd: cwd ?? (target && isFull(target) ? target : undefined), tool_input: { path: target ?? undefined, glob: input?.glob } }, mine);
+  }
   if (!target) throw new GuardError(`${tool} came without the file it is for.`);
   const write = file('Write', target);
   if (tool === 'Write') return write;
@@ -145,11 +165,11 @@ export function answerFor(app, raw, decision) {
   }
   const event = eventOf(raw);
   if (app !== 'cursor' || !EVENTS.includes(event)) throw new GuardError('Cursor sent something Seesby does not understand.');
-  // Not known from Cursor's documents: whether "allow" also skips Cursor's own question to
-  // the user. An empty answer is no way out, as Cursor then blocks a hook with failClosed.
+  // "allow" does not skip Cursor's own question to the user (tried in 2026.12.23). An empty
+  // answer would be blocked, because of failClosed.
   if (!decision) return out(JSON.stringify({ permission: 'allow' }));
   const asks = decision.decision === 'ask' && CAN_ASK.includes(event);
-  const why = asks ? decision.reason : refuse(app, decision, false);
+  const why = asks ? decision.reason : refuse(app, decision, event === 'beforeMCPExecution');
   return out(JSON.stringify({ permission: asks ? 'ask' : 'deny', user_message: why, agent_message: why }));
 }
 

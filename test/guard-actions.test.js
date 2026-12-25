@@ -150,6 +150,10 @@ test('file tools: keys are stopped, .env and settings are asked about', () => {
   assert.match(judgeAction('Read', at('/home/me/proj/customers.csv'), p).reason, /Ask Kim\./);
   assert.equal(say('Read', at('/home/me/proj/my-customers.csv')), 'ok');
   assert.equal(say('Bash', { command: 'cat secrets/a/b' }), 'deny');
+  for (const command of ['grep -r x secrets', 'cp -r secrets /tmp/x', 'rm -rf ./secrets/', 'find secrets -type f -exec cat {} +', 'find secrets | xargs cat']) assert.equal(say('Bash', { command }), 'deny', command);
+  for (const command of ['cd secrets', 'ls -la secrets/', 'find secrets -type f', 'git checkout secrets', 'npm run secrets', 'grep -r secrets src']) assert.equal(say('Bash', { command }), 'ok', command);
+  assert.equal(say('Grep', { path: '/home/me/proj/secrets', pattern: 'x' }), 'deny');
+  assert.equal(say('Grep', { path: '/home/me/proj', pattern: 'x' }), 'ok');
   assert.equal(say('PowerShell', { command: 'Get-Content $env:USERPROFILE\\.ssh\\id_rsa' }), 'deny');
   assert.equal(say('PowerShell', { command: 'Remove-Item -Recurse -Force C:\\Users\\me' }), 'deny');
   assert.throws(() => judgeAction('Read', {}, p));

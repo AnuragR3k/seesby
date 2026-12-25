@@ -167,9 +167,12 @@ your other hooks as they are. `seesby guard off --write` takes it out again. For
 
 - **Codex** runs a new hook only after you trust it: open Codex and type `/hooks`. A hook there
   cannot ask you, so what would be a question is stopped, with the reason.
-- **Cursor** can ask you about commands and MCP tools. For other files it stops instead of asking.
-  This part follows Cursor's documentation and has not been tried in Cursor itself yet. The
-  documentation does not say whether a hook's "allow" also skips Cursor's own question.
+- **Cursor** can ask you about commands only. For files, searches and MCP tools it stops instead
+  of asking. When Seesby finds nothing wrong, Cursor still asks its own questions. With "Run
+  Everything" on, or `--force`, Cursor skips Seesby's questions too and runs the command. What
+  Seesby stops stays stopped. A search of the whole project can still show lines of a file in
+  `"protectFiles"`, and Seesby cannot see what an agent types into a command that is already
+  running. Tried with Cursor's command line of 23 December 2026, not in the desktop app.
 - **Claude Code** can also be set by hand, in `~/.claude/settings.json`:
 
 ```json

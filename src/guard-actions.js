@@ -77,7 +77,9 @@ function names(word, place) {
 export function fileKind(word, place) {
   const all = names(word, place);
   const is = (re) => all.some((n) => re.test(n));
-  if (place.protect?.some((t) => all.some(t))) return { kind: 'company', what: 'a file your company protects' };
+  if (place.protect?.some((t) => all.some((n) => t(n.replace(/\/+$/, ''))))) return { kind: 'company', what: 'a file your company protects' };
+  // "secrets/*" also means the folder secrets as a whole: searching, copying or deleting it.
+  if (place.protect?.some((t) => all.some((n) => t(`${n}/*`)))) return { kind: 'company', folder: true, what: 'a folder with files your company protects' };
   if (is(OURS)) return { kind: 'own', what: 'what Seesby remembers about your approvals' };
   const key = KEYS.find(([re]) => is(re));
   if (key) return { kind: 'key', what: key[1] };
@@ -179,6 +181,7 @@ function judgeFiles({ name, args }, cmd, place) {
       if (k.kind === 'key' && (SSH.test(name) || (LOOKS.test(name) && !(name === 'find' && args.some((x) => /^-(exec|execdir|ok)$/.test(x))) && !cmd.feeds))) continue;
       if (k.kind === 'key' && SIGNS_IN.test(name) && (KEY_FOR.test(a) || KEY_FOR.test(args[i - 1] ?? ''))) continue;
       if (k.kind === 'env' && !READS.test(name)) continue;
+      if (k.folder && (LOOKS.test(name) ? !(name === 'find' && args.some((x) => /^-(exec|execdir|ok|delete)$/.test(x))) && !cmd.feeds : !READS.test(name) && !WRITES.test(name))) continue;
       const bare = !/[\\/~$]/.test(p) && !/^(cat|less|head|tail|cp|mv|base64|xxd|curl|scp|nc)$/.test(name); // a word such as id_rsa in a sentence
       if (k.kind === 'key' && bare && !/(^|\/)\.ssh$/.test(slashes(place.cwd))) continue;
       if (CODE.test(name) && p !== a) {
@@ -233,7 +236,11 @@ export function judgeCommand(text, place, depth = 0) {
     if (cmd.to.some((f) => /^\/dev\/(sd|hd|vd|nvme|mmcblk|r?disk)/.test(f))) out.push(deny('this wipes a disk.'));
     for (const body of cmd.code ?? []) if (!/sh$/.test(first?.name ?? '')) out.push(...judgeFiles({ name: 'python', args: [body] }, { from: [], to: [] }, here));
     if (depth < 5) for (const code of innerCode(cmd)) out.push(judgeCommand(code, here, depth + 1));
-    if (/^(cd|pushd|set-location)$/.test(first?.name) && first.args[0] && !first.args[0].startsWith('-')) here = { ...here, cwd: resolve(first.args[0], here) };
+    if (/^(cd|pushd|chdir|sl|set-location)$/.test(first?.name)) {
+      const to = first.args.find((a) => !a.startsWith('-')) ?? (first.args.length ? null : place.home);
+      if (to) here = { ...here, cwd: resolve(to, here) };
+      if (to && path.isAbsolute(here.cwd)) place.went?.add(here.cwd);
+    }
   }
   return worst(out);
 }
