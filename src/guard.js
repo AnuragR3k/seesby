@@ -1,5 +1,5 @@
-// seesby guard: Claude Code runs it before a tool and it answers whether the tool may
-// run. Nothing is started or sent.
+// seesby guard: the AI app runs it before a tool and it answers whether the tool may
+// run. Nothing is started or sent. This is Claude Code's side. See guard-apps.js for the others.
 import os from 'node:os';
 import path from 'node:path';
 import { checkPolicy } from './policy.js';
@@ -17,7 +17,7 @@ export const setup = (command = 'seesby guard') => ({ hooks: { PreToolUse: [{ ma
 
 const norm = (s) => s.replace(/[^a-zA-Z0-9_-]/g, '_');
 /** What the tools of a server start with. A plugin's server is called "plugin@market/server" here. */
-function toolPrefix(item) {
+export function toolPrefix(item) {
   const name = item.details.called ?? item.name;
   const m = item.details.pluginRoot && name.match(/^(.+?)(?:@[^/]*)?\/(.+)$/s);
   return `mcp__${norm(m ? `plugin_${m[1]}_${m[2]}` : name)}__`;
@@ -27,13 +27,16 @@ const within = (dir, p) => p === dir || p.startsWith(dir.endsWith(path.sep) ? di
 
 /**
  * input: what Claude Code sends a PreToolUse hook. opts: { policy, projectDir }, and what scan() takes.
+ * For another app (see guard-apps.js): client: whose servers count, pick: which of them
+ * this call goes to, also: more folders that are open.
  * Returns null when Seesby has nothing against it, or { decision: 'deny' | 'ask', reason }.
  */
-export function judge(input, { policy, projectDir, ...opts } = {}) {
-  if (!input || typeof input !== 'object' || typeof input.tool_name !== 'string') throw new GuardError('Claude Code sent something Seesby does not understand.');
+export function judge(input, { policy, projectDir, client = 'claude-code', pick, also = [], ...opts } = {}) {
+  const app = { 'claude-code': 'Claude Code', cursor: 'Cursor', codex: 'Codex' }[client];
+  if (!input || typeof input !== 'object' || typeof input.tool_name !== 'string') throw new GuardError(`${app} sent something Seesby does not understand.`);
   const tool = input.tool_name;
   if (ACTIONS.includes(tool)) {
-    if (typeof input.cwd !== 'string' || !path.isAbsolute(input.cwd)) throw new GuardError('Claude Code did not say which folder it works in.');
+    if (typeof input.cwd !== 'string' || !path.isAbsolute(input.cwd)) throw new GuardError(`${app} did not say which folder it works in.`);
     return judgeAction(tool, input.tool_input, { cwd: input.cwd, home: opts.home ?? os.homedir(), protect: policy?.protect, message: policy?.message });
   }
   if (!tool.startsWith('mcp__')) return null;
@@ -42,6 +45,8 @@ export function judge(input, { policy, projectDir, ...opts } = {}) {
   if (from.app) return null;
   const home = opts.home ?? os.homedir();
   const askOnce = () => {
+    // Only Claude Code tells the guard afterwards that the user said yes, so only there is it kept.
+    if (client !== 'claude-code') return { decision: 'ask', reason: `Seesby found no settings for the server ${cleanName(from.name || tool, 200)}, so it cannot check it.` };
     if (saidYes(home, input)) return null;
     noteAsked(home, input);
     const what = cleanName(from.name || tool, 200);
@@ -51,15 +56,16 @@ export function judge(input, { policy, projectDir, ...opts } = {}) {
   };
   if (from.source === 'claudeai') return askOnce();
   // An agent may be working in a subfolder, and the settings are at the top.
-  const here = [projectDir, input.cwd].filter((d) => typeof d === 'string' && path.isAbsolute(d)).map((d) => path.resolve(d));
-  if (!here.length) throw new GuardError('Claude Code did not say which folder it works in.');
-  if ((opts.env ?? process.env).CLAUDE_CONFIG_DIR) throw new GuardError('CLAUDE_CONFIG_DIR is set, and Seesby cannot read settings kept there yet.');
+  const here = [projectDir, input.cwd, ...also].filter((d) => typeof d === 'string' && path.isAbsolute(d)).map((d) => path.resolve(d));
+  if (!here.length) throw new GuardError(`${app} did not say which folder it works in.`);
+  if (client === 'claude-code' && (opts.env ?? process.env).CLAUDE_CONFIG_DIR) throw new GuardError('CLAUDE_CONFIG_DIR is set, and Seesby cannot read settings kept there yet.');
   const r = scan({ ...opts, cwd: here[0], projects: here, allProjects: false, saveState: false });
 
-  const broken = r.findings.find((f) => f.rule === 'SL050' && f.client === 'claude-code');
+  const broken = r.findings.find((f) => f.rule === 'SL050' && f.client === client);
   if (broken) throw new GuardError(`It cannot read ${cleanName(broken.source ?? 'a settings file', 400)}, which may name other servers.`);
 
-  const servers = r.items.filter((i) => i.client === 'claude-code' && i.kind === 'mcp-server' && (!i.project || here.some((d) => within(path.resolve(i.project), d))) && tool.startsWith(toolPrefix(i)));
+  const found = r.items.filter((i) => i.client === client && i.kind === 'mcp-server' && (!i.project || here.some((d) => within(path.resolve(i.project), d))));
+  const servers = pick ? pick(found) : found.filter((i) => tool.startsWith(toolPrefix(i)));
   if (!servers.length) return askOnce();
 
   // Two servers may share a name, and which one runs is not certain here. All must be fine.
