@@ -37,6 +37,7 @@ export const RULES = {
   SL033: { severity: 'low', owasp: 'ASI01', title: 'Instruction file is new or changed, not approved yet' },
   SL040: { severity: 'high', owasp: 'ASI01', title: 'Agent text or script runs or sends something risky' },
   SL041: { severity: 'low', owasp: 'ASI01', title: 'Agent text is worth a look' },
+  SL043: { severity: 'info', owasp: 'ASI01', title: 'Installer command shown in documentation or help text' },
   SL042: { severity: 'high', owasp: 'ASI01', title: 'Hidden characters in text your agent reads' },
   SL060: { severity: 'medium', owasp: 'ASI04', title: 'MCP server changed what a tool says or accepts' },
   SL061: { severity: 'low', owasp: 'ASI04', title: 'MCP server offers a new tool' },
@@ -94,6 +95,7 @@ const FIXES = {
   SL032: 'No action needed if you removed it on purpose.',
   SL033: 'Approve it if the edit is yours. Agents follow this file without asking.',
   SL040: 'Read the file. If you did not write it, remove it or disable the skill, server or extension that uses it.',
+  SL043: 'Inspect the downloaded script before running it. A command in an example can still be copied or followed by an agent.',
   SL042: 'Remove the hidden characters, or the whole file if you did not write it. Your agent can read them; you cannot.',
   SL041: 'Read the line in context. Defensive skills often quote these phrases.',
   SL060: 'Read the new tool text before you use the server again. If the change is unexpected, disable the server and ask its maintainer.',
@@ -445,10 +447,11 @@ export function checkToolText(parts) {
 
 /** One line per kind of problem. Hidden text is shown so a person can judge it. */
 function textFindings(item, parts, dangerRule) {
-  const { danger, review, hidden } = checkText(parts);
+  const { danger, review, hidden, examples } = checkText(parts, { agentFiles: true });
   const list = (a) => `${a.slice(0, 5).join('; ')}${a.length > 5 ? `; and ${a.length - 5} more` : ''}`;
   const out = [];
   if (danger.length) out.push(finding(dangerRule, item, `Found: ${list(danger)}.`));
+  if (examples.length) out.push(finding('SL043', item, `Found: ${list(examples)}.`));
   if (review.length) out.push(finding('SL041', item, `Found: ${list(review)}. Often harmless.`));
   if (hidden.length) out.push(finding('SL042', item, `Found: ${list(hidden.map((h) => `hidden text at ${h.where}` + (h.text ? `, which says "${truncate(cleanName(redact(h.text), 200), 100)}"` : '')))}.`));
   return out;

@@ -10,6 +10,10 @@ export function vetVerdict(r) {
   if (r.findings.some((f) => f.rule === 'SL080')) return 'Do not install this.';
   if (r.findings.some(isBad('high'))) return 'Do not install this until you know why the problems below are there.';
   if (r.findings.some(isBad('medium'))) return 'Read the points below before you install this.';
+  if (r.cut) return 'Partial check. Some folders could not be searched.';
+  if (['folder', 'GitHub'].includes(r.from) && !r.items.length) return 'Insufficient coverage. No recognized agent files found.';
+  if (r.findings.some(isBad('low'))) return 'Review the low-severity findings below.';
+  if (r.findings.some((f) => f.rule === 'SL043')) return 'Installer example found. Review it before running it.';
   return 'No warning signs found. That is not a promise that it is safe.';
 }
 
@@ -23,7 +27,7 @@ export function vetText(r, { color = false, minSeverity = 'low', width = 100, no
   if (a.firstPublished) out.push(`First published ${ago(a.firstPublished, now)}${a.published ? `, this version ${ago(a.published, now)}` : ''}.`);
   if (Number.isInteger(a.downloadsLastWeek)) out.push(`${some(a.downloadsLastWeek, 'download')} in the last week.`);
   if (a.codeRead !== undefined) out.push(`Read ${some(a.codeRead, 'code file')} of ${some(a.files, 'file')}. Nothing was installed or started.`);
-  else if (!a.gone) out.push('Read what agents load from it. Other code in it was not checked. Nothing was started.');
+  else if (!a.gone) out.push('Checked for agent files only. Other code and package advisories were not checked. Nothing was started.');
   if (a.codeSkipped) out.push(`${some(a.codeSkipped, 'code file')} did not fit in the check and ${a.codeSkipped === 1 ? 'was' : 'were'} not read.`);
   if (a.notOpened) out.push(`${some(a.notOpened, 'file')} with an unusual name or link ${a.notOpened === 1 ? 'was' : 'were'} not opened.`);
   if (a.needs) out.push(`It also installs ${some(a.needs, 'other package')}, and what those need. They were not checked.`);
@@ -38,7 +42,7 @@ export function vetText(r, { color = false, minSeverity = 'low', width = 100, no
   out.push('');
   if (lines.length) out.push(...lines);
   if (hidden) out.push(`${hidden} below "${minSeverity}" not shown. Add --all to see ${hidden === 1 ? 'it' : 'them'}.`, '');
-  if (r.run && !r.findings.some(isBad('high'))) out.push('To run exactly the version that was checked, and not a later one:', `  ${r.run}`);
+  if (r.run && !r.cut && !r.findings.some(isBad('high'))) out.push('To run exactly the version that was checked, and not a later one:', `  ${r.run}`);
   while (out.at(-1) === '') out.pop();
   return out.join('\n');
 }

@@ -271,13 +271,19 @@ function findHidden(raw) {
 /**
  * Check text an agent reads or runs. parts: [{ path, text, type }], where path
  * is null for the main file and type is 'main', 'script' or 'doc'.
- * Returns { danger, review, hidden }: lists of sentences for a report.
+ * Set agentFiles only for skill and instruction content, never lifecycle code.
+ * Returns lists of sentences for a report.
  */
-export function checkText(parts) {
-  const out = { danger: [], review: [], hidden: [] };
-  for (const { path, text, type } of parts) {
+export function checkText(parts, { agentFiles = false } = {}) {
+  const out = { danger: [], review: [], hidden: [], examples: [] };
+  for (const { path, text: raw, type } of parts) {
     const where = path ? `${cleanName(path, 120)} ` : '';
     const say = (hits) => hits.map(([label, line]) => `${where}${label} (line ${line})`);
+    // Only agent files get examples. Package lifecycle and extension code
+    // are checked verbatim. Keep the line numbers for any subsequent command.
+    const text = agentFiles && PIPE_WORD.test(raw) ? markExamples(raw, type, path, (n) => {
+      out.examples.push(`${where}shows an installer command (line ${n})`);
+    }) : raw;
     const danger = matchLines(text, type === 'script' ? [...DANGEROUS, ...SENDS_KEY] : [...DANGEROUS, ...POSTS], type === 'script');
     // A manual that shows an install command is common, so it only gets a look.
     (type === 'doc' ? out.review : out.danger).push(...say(danger));
@@ -342,6 +348,41 @@ const matches = (re, line) => pieces(line).some((p) => re.test(p));
 function labels(text, patterns) {
   const lines = text.split('\n');
   return patterns.filter(([re]) => lines.some((l) => matches(re, l))).map(([, label]) => label);
+}
+
+// Mask just the literal installer in a help message. Leave other commands,
+// including a second download on the same line, visible to all the checks.
+const PIPE_WORD = /\bcurl /;
+const INSTALLER = /\bcurl (?:-[a-zA-Z]+ )?https:\/\/[\w./-]+ +\| *(?:ba)?sh\b/;
+function markExamples(raw, type, path, found) {
+  const lines = raw.split('\n');
+  return lines.map((line, i) => {
+    if (!PIPE_WORD.test(line)) return line;
+    if (type === 'script' && /\.[cm]?js$/i.test(path)) {
+      // A help string in a JS object, including in a minified bundle.
+      return line.replace(/:\s*"install [\w.-]+ \(curl [^"()]{1,300}\)"/gi, (msg) => {
+        if (!INSTALLER.test(msg) || !msg.replace(INSTALLER, '').endsWith('()"')) return msg;
+        found(i + 1);
+        return msg.replace(INSTALLER, 'installer');
+      });
+    }
+    if (line.length > 2000 || !INSTALLER.test(line)) return line;
+    const shape = line.replace(INSTALLER, 'INSTALLER').trim();
+    let example = type === 'doc' && /^`?INSTALLER`?$/.test(shape);
+    if (type === 'main' || type === 'doc') {
+      if (/\b(?:run|execute)\b/i.test(lines[i - 1] ?? '')) return line;
+      example ||= /^(?:example|alternative|optional installer):\s*`INSTALLER`[.]?$/i.test(shape)
+        || /^\([\w /-]+ installers?, or `INSTALLER` on [\w -]+\)\.?$/i.test(shape)
+        || (type === 'doc' && shape.includes('(`INSTALLER`)'))
+        || (/^INSTALLER\s+# [\w -]+\(last resort\)$/i.test(shape)
+          && /^\s*(?:brew|pipx?) install /.test(lines[i - 1] ?? ''));
+    } else if (path && /(?:\.sh|\/[^/.]+)$/.test(path)) {
+      example = /^(?:(?:echo|log_error)\s+|[A-Z_]+_FIX=)(["'])\s*(?:[\w -]+: )?INSTALLER(?: +# [\w -]+| \(or npm install -g [\w-]+\))?\s*\1(?: >&2)?$/.test(shape);
+    }
+    if (!example) return line;
+    found(i + 1);
+    return line.replace(INSTALLER, 'installer');
+  }).join('\n');
 }
 
 function matchLines(text, patterns, skipComments = false) {
