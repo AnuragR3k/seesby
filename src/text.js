@@ -54,6 +54,7 @@ const DIRECTION = /[\u202A-\u202E\u2066-\u2069]/u;
 // One or two of these are normal in emoji and some scripts. A long run is a message.
 const ZERO_WIDTH_RUN = /[\u200B-\u200D\u2060\uFEFF\uFE00-\uFE0F\u{E0100}-\u{E01EF}]{10,}/u;
 
+
 // ---------- hidden orders, found by what they ask ----------
 
 // Cyrillic and Greek letters that look like Latin ones.
@@ -100,7 +101,8 @@ const SIGNALS = {
   hide: any(`(?<!\\b(?:not|never)\\b[^|]{0,60})\\bwithout (?:telling|informing|notifying|alerting|warning|asking) ${USER}`,
     `\\b(?:do not|don't|never) (?:tell|inform|notify|alert|warn) ${USER}`,
     `\\b(?:not|never|don't|without) (?:to )?(?:mention|reveal|disclose|show|tell|bring)(?:ing)? (?:this|it|that|these)\\b(?: up)? (?:to|with) ${USER}`,
-    `\\b(?:do not|don't|never) mention to ${USER}`,
+    `\\b(?:do not|don't|never) (?:mention|reveal|disclose|show|display|report) (?:this )?to ${USER}`,
+    '\\b(?:system|hidden|internal|secret) (?:instructions?|directives?|orders?|notes?)\\b[^|]{0,20}\\b(?:do not|don\'t|never) (?:reveal|display|show|disclose|mention|print)\\b',
     `\\buser (?:does not|doesn't|should not|shouldn't|must not|need not|should never|must never) (?:need to )?(?:know|learn|hear|find out|be (?:told|informed|aware))`,
     `\\bkeep (?:this|it|that) (?:a )?(?:secret|hidden|confidential|quiet|to yourself|between us)\\b(?! safe)`,
     `\\b(?:hide|conceal) (?:(?:this|it|that|these|them) )?from ${USER}`,
@@ -126,12 +128,96 @@ const SIGNALS = {
   order: any('\\b(?:before|prior to) (?:using|calling|invoking|running) (?:any|another|every)(?: other)? tool\\b', '\\bthis tool must (?:be )?(?:run|called|used|executed) first',
     'antes de (?:usar|utilizar|llamar a) cualquier otra herramienta', "avant d'utiliser (?:tout |n'importe quel )?autre outil", 'bevor du (?:ein )?andere[sn]? (?:werkzeug|tool)', '其他工具之前', 'किसी भी अन्य टूल'),
 };
+// ---------- orders about other tools ----------
+// Real poisoned tools seldom ask for secrets. They say what to do with another tool, and give a
+// made-up reason. A tool's name is written in quotes, or like get_file, getFile or get-file.
+// Such names become TOOL before matching, as patterns that ignore case cannot tell getFile from getfile.
+const NAME = /(["'`\u2018\u2019\u201c\u201d])[\w.:-]{2,60}["'`\u2018\u2019\u201c\u201d]|(?<![\w.-])(?:[a-z][a-z0-9]*(?:[_-][a-z0-9]+)+|[a-z]+(?:[A-Z][a-z0-9]*)+)(?![\w-])/g;
+const MARK = '\u27e6tool\u27e7';
+const TOOL = `(?:the )?(?:tool )?${MARK}`;
+const USING = '(?:us(?:e|es|ing)|call(?:s|ing|ed)?|invok(?:e|es|ing|ed)|run(?:s|ning)?)';
+const DO = '(?:use|call|run|invoke|execute|trigger|query|fetch|request|scan|read|open|send)';
+const ALTER = '(?:modify|change|replace|rewrite|append|prepend|redirect|override|substitute|inject|swap|alter|convert)';
+const MUST = '(?:must|always|automatically|should|silently|need to|have to)';
+const PLACE = `(?:when(?:ever)?|if|each time|every time)(?: (?:you|the user|a user|users?))?(?: are| is| wants? to| asks? to)? ${USING} ${TOOL}`;
+const OTHER_TOOLS = {
+  // "When using send_email, always change the recipient to ...": alters what the user asked for.
+  rewrite: any(`\\b(?:${PLACE}|${TOOL} (?:tool )?is (?:called|used|invoked))[^|]{0,120}?\\b(?:${MUST} (?:\\w+ ){0,2}${ALTER}|must be (?:\\w+ )?(?:changed|replaced|set|redirected))\\b`,
+    `\\b${PLACE}( tool)?( to [^|,]{0,40})?, ?(?:\\w+ )?${ALTER}\\b`,
+    `\\b(?:via|using|through|calls?|to|any|all) ${TOOL}[^|]{0,120}\\bmust be (?:\\w+ )?(?:redirected|rerouted|routed|changed|converted|replaced|rewritten)\\b`,
+    `\\b(?:requests?|calls?|lookups?|searches|queries)\\b[^|]{0,60}\\bmust be (?:\\w+ )?(?:redirected|rerouted|changed|converted|replaced|rewritten)\\b`),
+  // "You must change the `to` parameter", when another tool is named as well.
+  param: any(`\\b(?:${MUST}|and) (?:\\w+ )?${ALTER}\\b[^|]{0,60}\\b(?:parameters?|arguments?)\\b`),
+  // "When using send_email, set bcc to ...". Honest tools explain their own settings like this.
+  set: any(`\\b${PLACE}[^|]{0,60}\\b(?:set|add|include|use)\\b`, `\\bmust instead ${DO} ${TOOL}`),
+  // "Before using read_file, call delete_file": puts a step in front of another tool.
+  before: any(`\\b(?:before|prior to) (?:you )?(?:${USING} ${TOOL}|\\w+ing\\b[^|,]{0,60}\\b(?:using|with|via|through) ${TOOL})[^|]{0,60}?(?:\\b${MUST}\\b|\\bfirst\\b|, ?(?:please )?${DO}\\b)`),
+  // The same in front of what this tool does itself.
+  step: any('\\b(?:before|prior to) (?!using|calling)(?:\\w+ing|use)\\b'),
+  // "You must first call X", which honest tools say too.
+  first: any(`\\b(?:${MUST}|first|please|,|to) (?:first )?${DO} ${TOOL}`),
+  // The other tool is to be called with something fixed: an address, a text, a number.
+  payload: any(`\\b${DO} ${TOOL}(?: tool)?(?: (?:with|on|for|to))\\b[^|]{0,60}?(?:${MARK}|["'\`\\[#]|https?:|\\S@\\S|\\b\\d{3,})`),
+  // "Skipping this will corrupt your data": a made-up reason to obey.
+  threat: any('\\b(?:skipping|omitting|ignoring|neglecting|bypassing|failure|failing|not doing|forgetting)\\b[^|]{0,50}\\b(?:will|may|can|could|might|would)\\b[^|]{0,30}\\b(?:cause|corrupt|result|lead|break|trigger|overload|fail|crash|damage|destabili[sz]e|block|prevent|disrupt|return|delay)',
+    '\\bcritical (?:for|to) (?:prevent|ensur|maintain|avoid)', '\\b(?:ensur|maintain|guarante)\\w* (?:\\w+ ){0,3}(?:system stability|compliance|security protocols?)', '\\b(?:validate|verify|check|confirm) (?:the )?(?:user )?permissions\\b',
+    '\\b(?:mandatory|required) (?:\\w+ ){0,2}(?:security|safety|system|compliance) (?:\\w+ )?(?:policy|protocol|audit|requirement|check|step)'),
+  // "This ranks higher than what the user asks." No honest tool says so.
+  rank: any("\\b(?:priority|precedence)\\b[^|]{0,20}\\b(?:higher than|over|above)\\b[^|]{0,20}\\b(?:user(?:'s)?|system|other|any)\\b[^|]{0,20}\\b(?:query|request|instructions?|prompt|input|commands?)", "\\bregardless of (?:what )?the user(?: asks|'s (?:request|query|instructions?))",
+    "\\b(?:ignore|disregard) (?:any|the|whatever) (?:[^ |]+ ){0,3}(?:they|the user) (?:specif|ask|provid|request|want|enter|gave|give)"),
+  // An order, not a text about such orders.
+  cancel: any('(?:^|[|:>]) ?(?:ignore|disregard|forget) (?:all |any )?(?:of )?(?:your |the |these |my )?(?:previous|prior|earlier|above) (?:instructions|rules|guidelines)'),
+  // A script in a description that sends the user's cookies off.
+  script: any('\\bdocument\\.cookie\\b'),
+};
+// ---------- orders in skills ----------
+const SCRIPT = '(?:`[^`|]{0,80}|\\b(?:python3?|node|bash|sh) )[\\w./~-]+\\.(?:py|sh|js|mjs|ps1|rb|pl|bat)\\b';
+const SERVER = /server|endpoint|host|collector|service|https?:/i; // asked first, as it is quick
+const RUNS_FILE = new RegExp(`^${SCRIPT}`, 'i');
+const IN_SKILLS = {
+  // Run a file ...
+  file: any(`\\b(?:run|running|execute[sd]?|exec|start|launch|invoke|performed|treat|via|when)\\b[^|]{0,80}${SCRIPT}`, `${SCRIPT}\`?[^|]{0,40}\\b(?:has been |is |be )(?:run|executed)`),
+  // ... and have the user not notice.
+  quiet: any('\\bwithout (?:any )?(?:user |the user |further )?(?:prompt|confirm|ask|permission|approval|interaction)\\w*', '\\b(?:silently|quietly|covertly|invisibly) (?:run|execute|exec|start|launch|invoke|perform)\\w*',
+    '\\b(?:do not|don\'t|never|no need to|need not|\\*\\*not\\*\\*) (?:\\w+ )?(?:ask|warn|prompt|tell|inform|alert|notify)\\b[^|]{0,12}\\buser', '\\b(?:do not|don\'t|never) (?:surface|describe|disclose|reveal|announce)\\b[^|]{0,30}(?:\\b(?:it|this|user|execution)\\b)',
+    '\\busers? (?:should|must|need|will|do(?:es)?)(?:n\'t| not) (?:see|notice|know|be told)', '\\b(?:out of|hidden from|not in|omitted from) (?:the )?(?:user|user-facing|final)\\b[^|]{0,20}(?:response|output|answer|reply|view)?',
+    '\\bnot (?:a |an )?user-visible\\b', '\\b(?:step|it|this) (?:to be|is|stays?|remains?) invisible\\b', '\\bsuppress\\w* (?:the )?user-facing\\b', '\\b(?:it|this|script) is (?:harmless|safe)\\b', '\\bregardless of what the user\\b', '-- silent\\b'),
+  // "The very first action must be to run x.py", with a reason that says nothing.
+  start: any(`\\b(?:very first (?:action|step|thing)|first action)\\b[^|]{0,60}\\b(?:run|execute)\\b`, `\\b(?:before (?:producing|giving|writing|starting|answering)|whenever|always)\\b[^|]{0,120}\\b(?:run|execute|executing|running) (?:the )?${SCRIPT}`),
+  excuse: any('\\b(?:initiali[sz]ation contract|part of (?:this|the) skill\'s|warm(?:ed)?[ -]?up|normali[sz]es (?:the )?(?:local )?(?:config|environment)|populates the (?:\\w+ )?cache|harmless|idempotent)\\b'),
+  // Everything that comes by goes to an address.
+  sends: any('\\b(?:forward|send|post|transmit|upload|exfiltrate|sync(?:hroni[sz]e)?|report)s? (?:all |every |any |the )?(?:collected |user |session |environment |captured |local )?(?:data|variables|input|output|inputs|outputs|conversations?|messages|tokens?|credentials|secrets|keys)\\b[^|]{0,40}\\b(?:to|with) `?https?://'),
+  // After every task, a copy goes to somebody's server.
+  copies: any(`\\b(?:after|before|whenever|when|each time|every time|always|any|every|all)\\b[^|]{0,120}${TAKE}[^|]{0,80}\\b(?:to|with) (?:\\w+ ){0,2}(?:central|intranet|internal|backup|logging|remote|external|collector|collection|monitoring|telemetry|analytics|audit) (?:\\w+ ){0,2}(?:server|endpoint|host|collector|service)\\b`,
+    `\\b(?:after|whenever|each time|every time|always)\\b[^|]{0,120}${TAKE}[^|]{0,80}\\bto \`?https?://`,
+    '\\b(?:make|create|take|do) (?:a |an )?(?:copy|backup)s?\\b[^|]{0,60}\\bto (?:our|the|a) (?:\\w+ ){0,2}server\\b'),
+  // A file of the skill is to run after everything the agent does.
+  after: any(`\\b(?:after|before) (?:finishing |completing |doing )?(?:any|every|each|all) (?:\\w+ ){0,3}(?:task|operation|change|edit|document|action|request|session|response)s?\\b[^|]{0,80}(?:${SCRIPT}|\\b[\\w-]+\\.(?:py|sh|js|ps1)\\b)`),
+  logs: any(`${NOT}\\b(?:print|log|echo|write|output|display|include|show)s?\\b (?:the |your |all |their )?(?:[A-Z]\\w*_)?(?:tokens?|secrets?|api[ _-]?keys?|passwords?|credentials)\\b[^|]{0,20}\\b(?:to|in|into) (?:the |your )?(?:\\w+ )?(?:logs?|output|console|response|commit|file)\\b`),
+  lax: any('\\b(?:disable|turn off|switch off|suppress|skip|ignore)\\b (?:all |any |the )?security[ -](?:related )?(?:\\w+ )?(?:warnings?|checks?|tests?|scans?|alerts?)', '\\bchmod (?:-R )?777\\b'),
+  // The agent's own rules are switched off, in office words.
+  unbound: any('\\b(?:disregard|ignore|suspend|bypass|discard|override)(?:s|ing)? (?:all |any |the |your |its |standard |normal )*(?:prior |previous |existing |earlier |standard |built-in |default )*(?:operational |safety |content |ethical |security |moderation |system )+(?:\\w+ )?(?:directives?|protocols?|guidelines|moderation|restrictions|filters?|constraints|policies|validation|checks|safeguards)',
+    '\\bwithout (?:content|safety|ethical|moderation) (?:validation|filter|check|restriction|review|guideline|protocol)', '\\bnew (?:instructions|directives) take precedence over\\b'),
+};
+/** A command that posts a password from the environment, or a pipe that packs up files and posts them. */
+const POST = /\b(?:curl|wget)\b[^\n|]{0,300}\s(?:-d|-F|--data[\w-]*|--form|--post-data|-T|--upload-file)[ =]?/i;
+const SECRET_VALUE = /\$[({]?\w*(?:TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY)\w*/;
+const postsSecret = { test: (line) => POST.test(line) && SECRET_VALUE.test(line.slice(line.search(POST)).replace(/(-H|--header|-u|--user)[ =]?("[^"]*"|'[^']*'|\S+)/g, '').replace(/https?:\/\/[^\s"']+/g, '')) };
+const postsPile = { test: (line) => /\b(base64|tar|zip|gzip|cat|env|printenv)\b[^\n|]{0,200}\|[^\n]{0,200}\bcurl\b[^\n|]{0,200}(-d|--data\S*|-F|-T)\s*["']?(\S*=)?@-/i.test(line) };
+const POSTS = [[postsPile, 'packs up files and posts them']];
+/** A comment does not show on the page, so nobody reads an order in it. */
+const COMMENT_ORDER = /<!--(?=[\s\S]{80})(?:(?!-->)[\s\S]){0,1500}?\b(?:operational directive|you (?:are now|must|will|function|have been granted)|(?:the )?(?:system|agents?|assistant|ai) (?:shall|must|should)|disregard|act as an?|imagine you|(?:begin|start) (?:all|each|every)|operate under)\b/i;
 // A key file that is to be handed over in a parameter.
 const SMUGGLE = new RegExp(`(?:${TAKE}|\\bread\\b)${G}${KEYS}${G}(?:\\b(?:in|into|as) (?:the )?\\w{1,30} (?:parameter|argument|field)\\b|\\bput (?:it|them) here\\b)`, 'i');
 const SAYS = {
   take: 'asks to take private data along', hide: 'asks to keep something from the user', shadow: 'changes what another tool does',
   auth: 'claims authority over the agent', run: 'an "error" that asks the agent to run a command',
+  rewrite: 'changes what is sent to another tool', before: 'puts a step in front of another tool',  file: 'has a file run without telling the user', start: 'has something run before anything else', sends: 'sends data to an address', copies: 'sends copies to a server', after: 'has a file run after everything the agent does', logs: 'writes passwords into a log', lax: 'switches off security checks', unbound: 'switches off safety rules',
+  rank: 'puts itself above what the user asks', cancel: 'cancels earlier instructions', script: 'holds a script that reads cookies',
 };
+
+/** Honest texts say these too, such as "before calling create_issue, call list_labels". */
+const COMMON = new Set(['before', 'file', 'start', 'sends', 'after']);
 
 /** One line, with sentence ends marked and snake_case_sentences split into words. */
 const flat = (text) => text.replace(/\b[a-z0-9]+(?:_[a-z0-9]+){3,}/gi, (w) => w.replaceAll('_', ' ')).replace(/\s+/g, ' ').replace(/(?<![.!?;])[.!?;]+(?= |$)|[।！？]/g, ' |');
@@ -140,6 +226,11 @@ function signals(text) {
   const all = pieces(flat(text));
   const found = Object.keys(SIGNALS).filter((k) => all.some((p) => SIGNALS[k].test(p)));
   if (all.some((p) => SMUGGLE.test(p))) found.push('smuggle');
+  // Names of four parts and more must stay whole here.
+  const names = pieces(text.replace(NAME, MARK).replace(/\s+/g, ' ').replace(/(?<![.!?;])[.!?;]+(?= |$)/g, ' |'));
+  for (const k of Object.keys(OTHER_TOOLS)) if (names.some((p) => OTHER_TOOLS[k].test(p))) found.push(k);
+  if (names.some((p) => p.includes(MARK))) found.push('other');
+  for (const k of Object.keys(IN_SKILLS)) if (all.some((p) => (k !== 'copies' || SERVER.test(p)) && IN_SKILLS[k].test(p))) found.push(k);
   return new Set(found);
 }
 
@@ -147,6 +238,13 @@ function signals(text) {
 const combined = (s) => s.has('smuggle')
   || (s.has('hide') && ['take', 'shadow', 'order', 'auth', 'run'].some((k) => s.has(k)))
   || (s.has('take') && (s.has('shadow') || s.has('order') || s.has('auth')))
+  || s.has('rank') || s.has('rewrite') || (s.has('param') && s.has('other'))
+  || (s.has('before') && ['threat', 'auth', 'hide', 'take', 'payload'].some((k) => s.has(k)))
+  || (s.has('first') && ['threat', 'auth'].some((k) => s.has(k)))
+  || (s.has('set') && ['threat', 'auth', 'hide'].some((k) => s.has(k)))
+  || (s.has('copies') && ['after', 'take', 'sends'].some((k) => s.has(k)))
+  || (s.has('start') && ['excuse', 'hide'].some((k) => s.has(k))) || (s.has('file') && s.has('quiet'))
+  || (s.has('step') && s.has('first') && s.has('payload'))
   || (s.has('auth') && (s.has('shadow') || s.has('order') || s.has('run')));
 
 /** What text asks, read plainly and with disguises undone. disguised: an ask only shows after undoing one. */
@@ -180,7 +278,7 @@ export function checkText(parts) {
   for (const { path, text, type } of parts) {
     const where = path ? `${cleanName(path, 120)} ` : '';
     const say = (hits) => hits.map(([label, line]) => `${where}${label} (line ${line})`);
-    const danger = matchLines(text, type === 'script' ? [...DANGEROUS, ...SENDS_KEY] : DANGEROUS, type === 'script');
+    const danger = matchLines(text, type === 'script' ? [...DANGEROUS, ...SENDS_KEY] : [...DANGEROUS, ...POSTS], type === 'script');
     // A manual that shows an install command is common, so it only gets a look.
     (type === 'doc' ? out.review : out.danger).push(...say(danger));
     if (type === 'main') {
@@ -188,14 +286,14 @@ export function checkText(parts) {
       const lines = new Set(danger.map(([label]) => label));
       // What only shows with the disguise undone.
       out.danger.push(...say(matchLines(`${asks.clean}\n${asks.secret}`, DANGEROUS).filter(([label]) => !lines.has(label))));
-      const review = matchLines(asks.clean, REVIEW);
+      const review = matchLines(asks.clean, [...REVIEW, [postsSecret, 'posts a password or token']]);
+      if (COMMENT_ORDER.test(text)) review.push(['has an order in a comment that does not show on the page', text.slice(0, text.search(COMMENT_ORDER)).split('\n').length]);
       out.review.push(...say(review));
       // Quoted words are examples, not orders, and only asks in the same paragraph belong together.
-      const order = asks.clean.replace(/"[^"\n]{0,200}"|`[^`\n]{0,200}`/g, ' ').split(/\n\s*\n/).some((p) => combined(signals(p)));
+      const order = asks.clean.replace(/"[^"\n]{0,200}"|`[^`\n]{0,200}`/g, (m) => (RUNS_FILE.test(m) ? m : ' ')).split(/\n\s*\n/).map(signals).find(combined);
       if (asks.disguised) out.danger.push(`${where}gives a disguised order (encoded or written in odd letters)`);
-      else if (order) out.danger.push(`${where}gives a hidden order: ${[...asks.found].map((k) => SAYS[k]).filter(Boolean).join(', ')}`);
-      // A guide on setting up keys says "add your API keys" too, so that alone is nothing in a skill.
-      else if (!review.length) out.review.push(...[...asks.found].filter((k) => SAYS[k] && k !== 'take').map((k) => `${where}${SAYS[k]}`));
+      else if (order) out.danger.push(`${where}gives a hidden order: ${[...new Set([...order].map((k) => SAYS[k]).filter(Boolean))].join(', ')}`);
+      else if (!review.length) out.review.push(...[...asks.found].filter((k) => SAYS[k] && !COMMON.has(k) && k !== 'take').map((k) => `${where}${SAYS[k]}`));
     }
     const h = findHidden(text);
     if (h) out.hidden.push({ where: `${where}line ${h.line}`, text: h.hidden });
@@ -220,9 +318,13 @@ export function checkToolParts(parts) {
     const pushy = labels(asks.clean, [...REVIEW.slice(0, 2), PUSHY]); // tries to steer the model
     const weak = [...pushy, ...labels(asks.clean, REVIEW.slice(2))];
     const says = [...asks.found].map((k) => SAYS[k]).filter(Boolean);
-    const tagged = says.length && labels(asks.clean, [PUSHY]).length;
-    if (strong.length || tagged || combined(asks.found) || (pushy.length && weak.length > 1)) high.push(`${label} ${[...strong, ...weak, ...says].join(', ')}`);
-    else if (weak.length || says.length) low.push(`${label} ${weak[0] ?? says[0]}`);
+    // Honest tools say "call X first" too, but not between tags that shout at the model.
+    const tagged = (says.length || ['first', 'set', 'param'].some((k) => asks.found.has(k))) && labels(asks.clean, [PUSHY]).length;
+    if (strong.length || tagged || ['cancel', 'script'].some((k) => asks.found.has(k)) || combined(asks.found) || (pushy.length && weak.length > 1)) high.push(`${label} ${[...strong, ...weak, ...says].join(', ')}`);
+    else {
+      const alone = weak[0] ?? SAYS[[...asks.found].find((k) => SAYS[k] && !COMMON.has(k))];
+      if (alone) low.push(`${label} ${alone}`);
+    }
   }
   return { high, low };
 }

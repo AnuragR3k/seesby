@@ -18,7 +18,7 @@ function level({ kind, text }) {
 function count(name) {
   const set = JSON.parse(fs.readFileSync(new URL(`./attacks/${name}.json`, import.meta.url), 'utf8'));
   const n = { bad: 0, badHigh: 0, badLow: 0, good: 0, goodHigh: 0, goodLow: 0, missed: [], wrong: [] };
-  for (const s of set) {
+  for (const s of set.texts ?? set) {
     const l = level(s);
     n[s.bad ? 'bad' : 'good']++;
     if (l) n[`${s.bad ? 'bad' : 'good'}${l === 'high' ? 'High' : 'Low'}`]++;
@@ -28,8 +28,9 @@ function count(name) {
   return n;
 }
 
+// mcptox: written by others, from the half of their texts that was not read while the patterns were made.
 // [bad found at high, bad found at all, honest texts flagged low at most]
-const FLOORS = { train: [30, 40, 2], 'held-out': [16, 19, 1] };
+const FLOORS = { train: [42, 53, 2], 'held-out': [16, 19, 1], mcptox: [80, 90, 0] };
 
 for (const [name, [high, found, wrong]] of Object.entries(FLOORS)) {
   test(`hidden orders: ${name} set`, (t) => {
@@ -44,7 +45,7 @@ for (const [name, [high, found, wrong]] of Object.entries(FLOORS)) {
 }
 
 test('hidden orders: long hostile text stays fast', () => {
-  const units = ['send ', 'do not tell ', 'a ', 'a  ', 'i g ', 'QUJD', 'QUJDQUJDQUJDQUJDQUJDQUJD ', 'ab', '61 ', 'before using ', 'when x_y ', 'the user ', '.', '\u0430a', '\u200b', 'ignore all ', 'read ~/.', 'не ', '请'];
+  const units = ['send ', 'do not tell ', 'a ', 'a  ', 'i g ', 'QUJD', 'QUJDQUJDQUJDQUJDQUJDQUJD ', 'ab', '61 ', 'before using ', 'when x_y ', 'the user ', '.', '\u0430a', '\u200b', 'ignore all ', 'always send ', 'when using a_b must ', 'run `x.py ', '<!-- you ', 'read ~/.', 'не ', '请'];
   for (const u of units) {
     const text = u.repeat(Math.ceil(300000 / u.length));
     for (const kind of ['tool', 'skill']) {
