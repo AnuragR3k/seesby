@@ -47,6 +47,8 @@ const WHY = {
   SL041: 'The wording is sometimes used to steer an agent, and is often harmless.',
   SL043: 'An example shows how to run a downloaded script. Check the script before following the example.',
   SL042: 'The agent can read text that a person looking at the file cannot see. This is a known way to hide orders.',
+  SL044: 'An order hidden in a web page or file can make the agent use it, and then it runs with this person\'s access.',
+  SL045: 'Everyone on the same network can run commands on this computer, without a password.',
   SL070: 'Each of these is fine alone. Together, an order hidden in a web page, issue or email can make the agent send private data to someone else.',
   SL080: 'Someone made this package to do harm. It runs with this person\'s access to files, keys and accounts.',
   SL081: 'The hole is public, so attackers know how to use it.',

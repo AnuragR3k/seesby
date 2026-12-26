@@ -3,6 +3,7 @@
 // Findings never contain secret values: only where a secret was found.
 import { QUIET, findKeys, hideKeys, keyList } from './keys.js';
 import { PIPE_TO_SHELL, checkText, checkToolParts } from './text.js';
+import { checkServerCode } from './server-code.js';
 import { cleanName } from './util.js';
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
@@ -40,6 +41,8 @@ export const RULES = {
   SL041: { severity: 'low', owasp: 'ASI01', title: 'Agent text is worth a look' },
   SL043: { severity: 'info', owasp: 'ASI01', title: 'Installer command shown in documentation or help text' },
   SL042: { severity: 'high', owasp: 'ASI01', title: 'Hidden characters in text your agent reads' },
+  SL044: { severity: 'medium', owasp: 'ASI02', title: 'MCP server has a tool that runs any command' },
+  SL045: { severity: 'high', owasp: 'ASI03', title: 'Server runs commands for anyone on the network' },
   SL060: { severity: 'medium', owasp: 'ASI04', title: 'MCP server changed what a tool says or accepts' },
   SL061: { severity: 'low', owasp: 'ASI04', title: 'MCP server offers a new tool' },
   SL062: { severity: 'info', owasp: 'ASI04', title: 'MCP server dropped a tool' },
@@ -99,6 +102,8 @@ const FIXES = {
   SL043: 'Inspect the downloaded script before running it. A command in an example can still be copied or followed by an agent.',
   SL042: 'Remove the hidden characters, or the whole file if you did not write it. Your agent can read them; you cannot.',
   SL041: 'Read the line in context. Defensive skills often quote these phrases.',
+  SL044: 'Use it only if your agent needs this. Do not let the tool run without asking, or start the server in a container.',
+  SL045: 'Do not start it on a computer you care about. Have it listen on 127.0.0.1 only and add a login.',
   SL060: 'Read the new tool text before you use the server again. If the change is unexpected, disable the server and ask its maintainer.',
   SL061: 'Check that you want your agent to have this tool.',
   SL062: 'No action needed unless you rely on it.',
@@ -371,6 +376,13 @@ export function isSecretEntry(k, v) {
   return looksLikeSecretValue(v) || (SECRET_KEY.test(k) && v.length >= 8 && !/^(true|false|\d+)$/i.test(v));
 }
 
+/** What the code of a server lets others do. */
+export function serverFindings(item, files) {
+  const { any, open } = checkServerCode(files);
+  const say = (a) => `Found: ${a.slice(0, 5).join('; ')}${a.length > 5 ? `; and ${a.length - 5} more` : ''}.`;
+  return [...(any.length ? [finding('SL044', item, say(any))] : []), ...(open.length ? [finding('SL045', item, `${say(open)} No login was seen.`)] : [])];
+}
+
 export function checkItem(item) {
   const out = [];
   const d = item.details;
@@ -443,6 +455,7 @@ export function checkItem(item) {
     // Code an extension or server runs. Odd characters are normal in it, so only risky lines count.
     const { danger } = checkText(d.code);
     if (danger.length) out.push(finding('SL040', item, `Found: ${danger.slice(0, 5).join('; ')}${danger.length > 5 ? `; and ${danger.length - 5} more` : ''}.`));
+    out.push(...serverFindings(item, d.code));
   }
   if (d.beside) out.push(...keysInText(item, d.beside.map((f) => [f.path, f.text])), ...textFindings(item, d.beside.map((f) => ({ ...f, type: 'script' })), 'SL040'));
   if (['skill', 'command', 'subagent', 'instructions'].includes(item.kind)) {
