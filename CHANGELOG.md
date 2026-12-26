@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- `seesby guard` stops commands that ask a cloud computer for its keys (AWS, Google Cloud, Azure,
+  Oracle, Alibaba), also when the address is written as a number, and has you decide about other
+  questions to the same address. Codex cannot ask, so there these are stopped.
+- New warnings for MCP servers written in Python or JavaScript: SL044, a tool that runs any
+  command, and SL045, a server that runs commands for anyone on the network. They read the code,
+  so they find the plain cases only.
+- `seesby vet` reads the code of a folder with Python files but no package around them, and the
+  code of a GitHub repository, where it looked at agent files only.
+
 ## 0.11.0
 
 - Keeps agents from leaking keys. Seesby now knows the keys of about 110 services by their shape,
