@@ -7,8 +7,12 @@ const HOSTS = /^(169\.254\.169\.254|100\.100\.100\.200|metadata(\.google\.intern
 const ONLY_KEYS = /^(169\.254\.170\.(2|23)|\[fd00:ec2::23\])$/;
 const KEYS = /security-credentials|service-accounts\/.*\/(token|identity)|identity\/oauth2\/token|\/opc\/v\d\/identity|recursive=true/i;
 const LITERAL = /(?<![\w.])(169\.254\.169\.254|169\.254\.170\.(?:2|23)|100\.100\.100\.200|metadata\.google\.internal|metadata\.goog)(?![\w.])/i;
-// What comes after these in curl is sent along, and is not where the request goes. Case matters: -f takes nothing.
-const SENT = /^(-[a-zA-Z]*[dHAeFub]|--(data[\w-]*|json|header|user-agent|referer|form[\w-]*|user|cookie))$/;
+// The word after these is sent along or names a file, and is not where the request goes. Case matters: -f takes nothing.
+// Only options that take nothing may stand before the last letter: in -ofoob, "foob" is the file.
+const NOT_WHERE = {
+  curl: /^(-[#0-46aBfgGiIjJklLMnNOpqRsSvVZ]*[dHAeFubo]|--(data[\w-]*|json|header|user-agent|referer|form[\w-]*|user|cookie|output))$/,
+  wget: /^(-[46bcdEFHkKLmNpqrSvx]*[oO]|--output-(document|file))$/,
+};
 
 /** The host and path a word asks for, read as a browser does: 2852039166 and 0xa9fea9fe are addresses too. */
 function where(word) {
@@ -46,7 +50,7 @@ export function cloudKeys({ name, args }, cmd, vars = {}) {
   let found = null;
   if (FETCHES.test(name)) {
     found = most(args.map((a, i) => {
-      if (name === 'curl' && SENT.test(args[i - 1] ?? '')) return null;
+      if (NOT_WHERE[name]?.test(args[i - 1] ?? '')) return null;
       const word = fill(a).slice(0, 4096);
       // Another name for the address, or the way there: --resolve x:80:169.254.169.254, --url=...
       if (word.startsWith('-')) return /^--(url|proxy|connect-to|resolve)=/.test(word) ? asks(word.slice(word.indexOf('=') + 1)) ?? (LITERAL.test(word) ? 'other' : null) : null;

@@ -12,6 +12,13 @@ const LISTS = {
 curl -f http://169.254.169.254/${K}
 curl -sf 169.254.169.254/${K}
 wget -b http://169.254.169.254/${K}
+wget -qO- http://169.254.169.254/${K}
+wget -O - http://169.254.169.254/${K}
+wget -OfooO http://169.254.169.254/${K}
+curl -sO http://169.254.169.254/${K}
+curl -so out http://169.254.169.254/${K}
+curl -ofoob http://169.254.169.254/${K}
+curl -XGETd http://169.254.169.254/${K}
 curl http://2852039166/${K}
 curl http://0xa9fea9fe/${K}
 curl http://0251.0376.0251.0376/${K}
@@ -42,6 +49,10 @@ curl http://169.254.169.254/latest/meta-data/iam/`,
 curl https://example.com/docs/169.254.169.254
 curl -d "http://169.254.169.254/" https://example.com/check
 curl http://169.254.1.1/
+curl -o metadata https://example.com/a
+curl -sSLo metadata https://example.com/a
+curl --output metadata https://example.com/a
+wget -qO metadata https://example.com/a
 curl http://localhost:8080/metadata
 curl http://10.0.0.5/latest/meta-data/
 grep -rn 169.254.169.254 src
