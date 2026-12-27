@@ -148,12 +148,14 @@ before they run a tool, a command or open a file:
 | --- | --- |
 | Stopped | MCP servers that are new or changed since you approved them |
 | Stopped | Reading SSH keys, cloud keys, saved passwords and browser logins, with a file tool or a command |
+| Stopped | Searching for SSH keys by name with `find` to open or delete them |
 | Stopped | Deleting your home folder, a system folder or a disk, and commands hidden with base64 |
 | Stopped | An agent that approves things for itself, or changes what Seesby remembers |
 | Stopped | A shell that is handed to another computer |
 | Stopped | A real key in a commit, a commit message, a pull request or a gist |
 | You are asked | A real key in a command, or written into a file that is not a `.env` file |
 | You are asked | Reading a `.env` file, and running a script straight from the internet |
+| You are asked | Packing your home folder or a folder with keys with `tar`, `zip` or `7z`, and sending all your variables to someone else |
 | You are asked | Changing an agent's own settings, or files that start by themselves such as `.bashrc` |
 | You are asked | What cannot be taken back in Git: a forced push to a main branch, `git reset --hard`, `git clean -f`, deleting a repository |
 | You are asked | Publishing a package, and deleting servers, clusters, cloud storage, databases or container data |

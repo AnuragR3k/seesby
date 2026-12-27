@@ -7,7 +7,8 @@ const baseName = (w = '') => w.split(/[\\/]/).pop().replace(/\.(exe|cmd)$/i, '')
 /**
  * The simple commands in a text, those inside $(...), `...` and <(...) included:
  * [{ words, to: files it writes, from: files it reads, pipe: whether the one before feeds it,
- * docs: its here-documents }].
+ * docs: its here-documents, inside: the command that has this one in a $(...),
+ * next: the command that gets what this one writes, by a pipe or as the one around it }].
  */
 export function commands(text, depth = 0) {
   const out = [];
@@ -30,7 +31,11 @@ export function commands(text, depth = 0) {
     fresh(pipe);
   };
   const inner = (s) => {
-    if (depth < 8) out.push(...commands(s, depth + 1));
+    if (depth >= 8) return;
+    for (const c of commands(s, depth + 1)) {
+      c.inside ??= cmd;
+      out.push(c);
+    }
   };
   /** The end of a $( ... ) that starts at i, quotes and brackets inside counted. */
   const closing = (i) => {
@@ -134,6 +139,15 @@ export function commands(text, depth = 0) {
     else word = (word ?? '') + c;
   }
   endCommand(false);
+  if (depth === 0) {
+    const after = new Map(); // the first command after this point, for each command around it
+    for (let i = out.length - 1; i >= 0; i--) {
+      const c = out[i];
+      const then = after.get(c.inside);
+      c.next = then?.pipe ? then : c.inside;
+      after.set(c.inside, c);
+    }
+  }
   return out;
 }
 

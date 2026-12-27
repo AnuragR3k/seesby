@@ -181,17 +181,21 @@ export function danger({ name, args }, cmd, tools) {
   return why ? { ask: why } : null;
 }
 
+/** Whether this lists every variable. With words after it, env and printenv do something else. */
+const allVariables = ({ name, args }) => (/^(env|printenv)$/.test(name) ? args.every((a) => a.startsWith('-')) : /^(export|set)$/.test(name) && args.every((a) => name === 'export' && a === '-p'));
+
 /** What only shows when all commands of a line are seen together. */
 export function dangerTogether(run, programs) {
   const names = run.map((c) => programs(c).map((p) => p.name));
+  // Commands whose output ends up with someone else. What gets it comes later, so this starts at the end.
+  const sent = new Set();
+  for (let i = run.length - 1; i >= 0; i--) if (names[i].some((n) => NET.test(n)) || sent.has(run[i].next)) sent.add(run[i]);
   for (let i = 0; i < run.length; i++) {
     const [first] = programs(run[i]);
     // A shell that talks to another computer: sh -i | nc ...
     if (first && SHELL.test(first.name) && first.args.includes('-i') && run[i + 1]?.pipe && names[i + 1].some((n) => /^(nc|ncat|netcat|telnet)$/.test(n))) return { stop: 'this lets someone else control this computer.' };
-    // All variables, sent on: env | curl ...
-    if (first && /^(env|printenv|export|set)$/.test(first.name) && !first.args.some((a) => !a.startsWith('-'))) {
-      for (let k = i + 1; run[k]?.pipe; k++) if (names[k].some((n) => NET.test(n))) return { ask: 'this sends all variables of this computer, passwords among them, to someone else.' };
-    }
+    // All variables, sent on: env | curl ..., or curl -d "$(env)"
+    if (first && allVariables(first) && sent.has(run[i].next)) return { ask: 'this sends all variables of this computer, passwords among them, to someone else.' };
   }
   return null;
 }

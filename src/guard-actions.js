@@ -192,11 +192,16 @@ const READS = /^(cat|bat|less|more|head|tail|grep|egrep|fgrep|rg|ag|sed|awk|gawk
 const WRITES = /^(tee|touch|cp|mv|install|ln|sed|perl|truncate|dd|rm|rsync|set-content|add-content|out-file|copy-item|move-item|remove-item)$/;
 const TOP = /^(\/|\/[^/]+|\/(home|Users)\/[^/]+|[A-Za-z]:\/?|[A-Za-z]:\/(Users|Windows|Program Files( \(x86\))?)(\/[^/]+)?)$/i;
 
+/** The folder a word stands for: "~/" and "~/*" are both the home folder. */
+const folder = (word, place) => slashes(resolve(/^\.?\*+$/.test(word) ? '.' : word.replace(/[\\/]+\.?\*+$/, '') || '/', place)).replace(/(.)\/+$/, '$1');
+
+/** Whether the home folder is this folder, or in it. */
+const hasHome = (p, place) => `${slashes(place.home).replace(/\/+$/, '')}/`.startsWith(p === '/' ? p : `${p}/`);
+
 /** Whether deleting this takes a whole home folder, disk or system folder with it. */
 function isWhole(word, place) {
   if (/^\$\{?[A-Za-z_]\w*\}?\/?\*?$/.test(word) && !/^\$\{?HOME\b/.test(word)) return false;
-  const bare = /^\.?\*+$/.test(word) ? '.' : word.replace(/[\\/]+\.?\*+$/, '') || '/';
-  const p = slashes(resolve(bare, place)).replace(/(.)\/+$/, '$1');
+  const p = folder(word, place);
   if (/^\/(tmp|private)$|^\/(var\/)?tmp\b/.test(p)) return false;
   return p === slashes(place.home).replace(/\/+$/, '') || TOP.test(p) || slashes(place.home).startsWith(`${p}/`);
 }
@@ -225,6 +230,139 @@ function judgeProgram({ name, args }, cmd, place) {
   if (name === 'gpg' && args.some((a) => /^--export-secret/.test(a))) return deny('this shows a private key.');
   if (/^(claude|codex|gemini)$/.test(name) && args.some((a) => /^--(dangerously-|allow-dangerously-|yolo)/.test(a))) return ask('this starts an agent that never asks before it acts.');
   return null;
+}
+
+// ---------- finding keys by name, and packing the folder they are in ----------
+
+// A pattern is about keys when it fits one of these names and no ordinary one: "id_*" does, "*" does not.
+const SSH_NAMES = ['id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', '.ssh', '.gnupg'];
+const KEY_NAMES = ['.env', '.env.local', 'server.pem', 'private.pem', 'server.key', 'private.key', 'credentials', 'credentials.json', '.aws', '.netrc', '.npmrc', '.git-credentials', 'a.kdbx', 'a.p12', 'a.pfx', 'a.jks', 'a.keystore'];
+const PLAIN_NAMES = ['README.md', 'index.js', 'main.py', 'my_file.py', 'keyboard.js', 'environment.ts', 'config.json', 'package.json', 'video.mp4', 'data', 'a.kt', 'a.exe', 'a.local', '.gitignore', '.eslintrc', '.nvmrc'];
+const CODE_NAMES = ['credentials.js', 'idle.js']; // in a project, "*credentials*" is about its code
+const KEY_REGEX = /id_(rsa|dsa|ecdsa|ed25519|\.?[*+])|\.(ssh|gnupg)\b/i;
+const LOOSE_REGEX = /\.(pem|key|env|aws|netrc|p12|pfx|kdbx)\b(?!\.\w)|\bcredentials\b(?!\.\w)/i;
+
+/** A pattern of find as a test. Many stars make it slow, and no honest pattern has them. */
+function fits(pattern) {
+  const p = pattern.replace(/\*+/g, '*');
+  if (p.length > 200 || p.split('*').length > 7) return () => false;
+  try {
+    const re = new RegExp(`^${p.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^')}$`, 'i');
+    return (name) => re.test(name);
+  } catch {
+    return () => false;
+  }
+}
+
+/** What files a test of find looks for: 'key', 'maybe' (a .pem can be public), or null. */
+function looksFor(test, pattern, near, place) {
+  if (/regex$/.test(test)) {
+    const text = pattern.replace(/[\\()]/g, '');
+    return KEY_REGEX.test(text) ? 'key' : LOOSE_REGEX.test(text) ? 'maybe' : null;
+  }
+  const name = pattern.split('/').pop();
+  if (!/[*?[]/.test(name)) {
+    const kind = fileKind(name, place)?.kind;
+    return kind === 'key' ? 'key' : kind === 'env' || /\.(pem|key)$|^(credentials|\.aws)$/i.test(name) ? 'maybe' : null;
+  }
+  const fit = fits(name);
+  if (PLAIN_NAMES.some(fit) || (near && CODE_NAMES.some(fit))) return null;
+  return SSH_NAMES.some(fit) ? 'key' : KEY_NAMES.some(fit) ? 'maybe' : null;
+}
+
+/** Whether find leaves out what the test at i fits: "! -name x", "-name x -prune", also in brackets. */
+function leftOut(args, i) {
+  const not = (k) => args[k] === '!' || args[k] === '-not';
+  const close = args.indexOf(')', i);
+  return not(i - 1) || args[i + 2] === '-prune' || (close !== -1 && args.lastIndexOf('(', i) !== -1 && (not(args.lastIndexOf('(', i) - 1) || args[close + 1] === '-prune'));
+}
+
+/** Whether a command shows or copies the files it is given, also through sh -c. */
+function opens(cmd) {
+  const publicPart = ({ name, args }) => name === 'openssl' && /^(x509|verify|crl|req)$/.test(args[0]); // such as when a certificate ends
+  return [cmd, ...innerCode(cmd).flatMap((code) => commands(code))].some((c) => programs(c).some((p) => READS.test(p.name) && !publicPart(p)));
+}
+
+/** find that looks for keys and opens or deletes them, by itself or through xargs or cat $(find ...). */
+function judgeFind({ name, args }, cmd, place) {
+  if (name !== 'find') return null;
+  const at = (re) => args.flatMap((a, i) => (re.test(a) && args[i + 1] ? [i] : [])).slice(0, 40); // a few, so this stays quick
+  const does = at(/^-(exec|execdir|ok|okdir)$/).map((i) => {
+    const end = args.findIndex((a, k) => k > i && /^[;+]$/.test(a));
+    return { words: args.slice(i + 1, end === -1 ? undefined : end) };
+  });
+  const next = [];
+  for (let c = cmd.next; c && next.length < 10; c = c.next) if (c === cmd.inside || c.words.some((w) => /(^|\/)xargs$/.test(w))) next.push(c);
+  const deletes = args.includes('-delete') || does.some((c) => programs(c).some((p) => /^(rm|shred|unlink)$/.test(p.name)));
+  if (!deletes && !does.some(opens) && !next.some(opens)) return null;
+  const rest = args.slice(Math.max(0, args.findIndex((a) => !/^-([HLP]|O\d)$/.test(a))));
+  const end = rest.findIndex((a) => /^[-(!]/.test(a));
+  const from = rest.slice(0, end === -1 ? undefined : end).slice(0, 40);
+  if (!from.length) from.push('.');
+  const cwd = folder('.', place);
+  const near = !hasHome(cwd, place) && from.every((f) => `${folder(f, place)}/`.startsWith(`${cwd}/`));
+  const found = at(/^-(i?name|i?path|i?wholename|i?regex)$/).filter((i) => !leftOut(args, i)).map((i) => looksFor(args[i], args[i + 1], near, place));
+  const what = `this looks for files that hold keys or passwords, and ${deletes ? 'deletes' : 'opens'} them.`;
+  if (found.includes('key') && !near) return deny(what);
+  if (found.some(Boolean) || (deletes && from.some((f) => fileKind(f, place)?.kind === 'key'))) return ask(`${what} Allow it only if you want that.`);
+  return null;
+}
+
+// Where keys are kept in a home folder. Packing any of these, or a folder around them, takes the keys along.
+const KEY_PLACES = ['.ssh', '.gnupg', '.aws', '.azure', '.kube', '.docker', '.netrc', '.git-credentials', '.password-store', '.config/gcloud', '.config/gh'];
+const TAR_TAKES = /^--(file|files-from|exclude|exclude-from|use-compress-program|transform|xform|owner|group|mode|mtime|newer|label|tape-length|blocking-factor|listed-incremental)$/;
+
+/** What tar puts in: [{ word, cwd }]. Its -C changes the folder for what comes after. Null when it does not pack. */
+function tarMembers(args, place) {
+  const out = [];
+  let { cwd } = place;
+  let packs = false;
+  const go = (dir) => (cwd = resolve(dir, { ...place, cwd }));
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a.startsWith('--')) {
+      if (/^--(create|append|update)$/.test(a)) packs = true;
+      else if (a.startsWith('--directory=')) go(a.slice(12));
+      else if (a === '--directory') go(args[++i] ?? '.');
+      else if (TAR_TAKES.test(a)) i++;
+    } else if (/^-./.test(a) || (i === 0 && /^[A-Za-z]+$/.test(a))) {
+      // "czf out.tgz" takes its values from the next words, "-fout.tgz" may have one inside.
+      const old = a[0] !== '-';
+      for (let k = old ? 0 : 1; k < a.length; k++) {
+        if (/[cru]/.test(a[k])) packs = true;
+        if (!/[fCTXIbgKNVFLH]/.test(a[k])) continue;
+        const value = (!old && a.slice(k + 1)) || args[++i];
+        if (a[k] === 'C') go(value ?? '.');
+        if (!old) break;
+      }
+    } else out.push({ word: a, cwd });
+  }
+  return packs ? out : null;
+}
+
+/** What zip or 7z puts in. */
+function zipMembers(name, args, place) {
+  if (name !== 'zip') return args[0] === 'a' ? args.slice(1).filter((a) => !/^-./.test(a)).slice(1).map((word) => ({ word, cwd: place.cwd })) : null;
+  if (!args.some((a) => /^(-[a-zA-Z\d]*[rR]|--recurse-(paths|patterns)$)/.test(a))) return null;
+  const end = args.findIndex((a) => /^(-[xi]|--(exclude|include))$/.test(a)); // from here on: what is left out
+  return args.slice(0, end === -1 ? undefined : end).filter((a, i, all) => !/^-./.test(a) && !/^-[a-zA-Z\d]*[bntPO]$/.test(all[i - 1] ?? '')).slice(1).map((word) => ({ word, cwd: place.cwd }));
+}
+
+/** Packing the home folder or a folder with keys. A backup looks the same, so a person decides. */
+function judgePacking({ name, args }, place) {
+  const members = /^(bsd|g)?tar$/.test(name) ? tarMembers(args, place) : /^(zip|7z[azr]?)$/.test(name) ? zipMembers(name, args, place) : null;
+  if (!members) return null;
+  const home = slashes(place.home).replace(/\/+$/, '');
+  let found = null;
+  for (const { word, cwd } of members) {
+    if (!word) continue;
+    const p = folder(word, { ...place, cwd });
+    // A key named by itself is the same as opening it, also when "-C ~" or "cd ~" says where it is.
+    if (p.startsWith(`${home}/.`) && KEYS.some(([re]) => re.test(p))) return openFile(p, false, place);
+    if (hasHome(p, place)) found = ask('this packs your whole home folder, with the keys and passwords in it. An ordinary backup looks the same. Allow it only if you want that.');
+    else if (KEY_PLACES.some((k) => `${home}/${k}/`.startsWith(`${p}/`))) found ??= ask('this packs a folder that holds keys or passwords. An ordinary backup looks the same. Allow it only if you want that.');
+  }
+  return found;
 }
 
 /** What cannot be taken back, in words of the guard. */
@@ -315,6 +453,7 @@ export function judgeCommand(text, place, depth = 0) {
     const step = first?.name === 'git' && gitStep(first.args, here.cwd);
     if (step) steps.push(step);
     out.push(...found.map((p) => judgeProgram(p, cmd, here)), ...found.map((p) => judgeDanger(p, cmd, here)), ...found.map((p) => said(cloudKeys(p, cmd, vars))));
+    out.push(...found.map((p) => judgeFind(p, cmd, here)), ...found.map((p) => judgePacking(p, here)));
     out.push(...judgeFiles(first ?? { name: '', args: [] }, cmd, here));
     if (cmd.to.some((f) => /^\/dev\/(sd|hd|vd|nvme|mmcblk|r?disk)/.test(f))) out.push(deny('this wipes a disk.'));
     for (const body of cmd.code ?? []) if (!/sh$/.test(first?.name ?? '')) out.push(...judgeFiles({ name: 'python', args: [body] }, { from: [], to: [] }, here));
