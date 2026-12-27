@@ -8,6 +8,9 @@
 - `seesby guard` now sees `find` look for keys by name and open or delete them, also through
   `xargs`. It has you decide before your home folder or a folder with keys is packed with `tar`,
   `zip` or `7z`, and before `curl -d "$(env)"` sends all your variables to someone else.
+- `seesby guard` also stops keys read in roundabout ways: what `find` or `ls` lists and hands to
+  a loop, a variable or another program, key names that `echo` hands on, a folder name written as a pattern in your home folder,
+  and `find` in a folder with keys.
 - New warnings for MCP servers written in Python or JavaScript: SL044, a tool that runs any
   command, and SL045, a server that runs commands for anyone on the network. They read the code,
   so they find the plain cases only.
