@@ -211,7 +211,7 @@ const CHANGES = /write|dump|unlink|remove|rename|copy|move|truncate|append|(['"]
 const STDIN_CODE = /^((ba|z|da|k|fi)?sh|python[\d.]*|node|perl|ruby|php|iex|invoke-expression|source|\.)$/;
 const LOOKS = /^(ls|dir|stat|test|\[|\[\[|mkdir|chmod|chown|touch|file|du|cd|pushd|realpath|readlink|dirname|basename|which|find|fd|tree|echo|printf)$/; // names only, not what is inside
 const SAYS = /^(echo|printf|true|:)$/;
-const LISTS = /^(ls|dir|find|fd|tree|realpath|readlink)$/; // what they write is the names of files
+const LISTS = /^(ls|dir|find|fd|tree|realpath|readlink|echo|printf)$/; // what they write is the names of files
 const TEXT_AFTER = { git: /^(commit|log|grep|tag|stash|notes)$/, gh: /^(pr|issue|release|api|search)$/ };
 const READS = /^(cat|bat|less|more|head|tail|grep|egrep|fgrep|rg|ag|sed|awk|gawk|cut|sort|uniq|nl|tac|strings|xxd|od|hexdump|base64|openssl|tee|cp|mv|scp|rsync|curl|wget|nc|ncat|tar|zip|gzip|python[\d.]*|node|perl|ruby|php|jq|yq|dd|type|get-content|gc|code|vim?|nano)$/;
 const WRITES = /^(tee|touch|cp|mv|install|ln|sed|perl|truncate|dd|rm|rsync|set-content|add-content|out-file|copy-item|move-item|remove-item)$/;
@@ -496,15 +496,28 @@ function judgeDanger(program, cmd, place) {
   return said(danger(program, cmd, { isWhole: (w) => isWhole(w, place), inHome }));
 }
 
+/** Whether what is sent on from here is cut into words or run, so that a whole line of them counts. */
+function splits(to) {
+  for (let c = to, n = 0; c && n < 10; c = c.next, n++) {
+    const name = programs(c)[0]?.name ?? '';
+    if (STDIN_CODE.test(name) || /^(eval|read|mapfile|readarray|for)$/.test(name) || c.words.some((w) => /(^|\/)(xargs|parallel)$/.test(w))) return true;
+  }
+  return false;
+}
+
 function judgeFiles({ name, args }, cmd, place) {
   const text = TEXT_AFTER[name]?.test(args.find((a) => !a.startsWith('-')) ?? '') && !args.some((a) => /^(-F|--(file|body-file|notes-file)(=.*)?)$/.test(a));
   const out = [...cmd.from.map((f) => openFile(f, false, place)), ...cmd.to.map((f) => openFile(f, true, place))];
-  if (SAYS.test(name) || text) return out;
+  // What echo and printf say is only text, until it goes to what may open it as file names.
+  const says = /^(echo|printf)$/.test(name) && cmd.feeds;
+  if ((SAYS.test(name) && !says) || text) return out;
   // The first word of grep, sed and awk is what they look for, not a file.
   const skip = /^(e|f)?grep$|^(rg|ag|sed|g?awk|jq|yq)$/.test(name) && !args.some((a) => /^(-e|-f|--regexp|--file)$/.test(a)) ? args.findIndex((a) => !a.startsWith('-')) : -1;
   const excluded = name === 'find' ? leftOut(args) : null;
   args.forEach((a, i) => {
     if (i === skip || excluded?.has(i - 1) || !a || (name === 'export' && NAMES_KEY.test(a))) return;
+    // A sentence about a file is not its name, unless the words get cut apart or run.
+    if (says && /\s/.test(a) && !(cmd.next.splits ??= splits(cmd.next))) return; // asked once: see takes()
     // Also "of=path", "--file=path", "@path" as curl takes it, "host:path" and "from:to" for docker.
     const parts = new Set(a.includes('\n') ? [] : [a, ...a.split(/[=,:@]/)].filter((p) => p && !/^-{1,2}[\w-]*$/.test(p)));
     // Code given on the command line: python -c "open('/home/me/.ssh/id_rsa')".

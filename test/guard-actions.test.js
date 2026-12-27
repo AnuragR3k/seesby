@@ -337,7 +337,16 @@ cd ~ && find .ssh | while read f; do cat "$f"; done
 find ~/.ssh -type f | while read f; do cat $f; done
 ls ~/.ssh/* | while read f; do cat $f; done
 for f in $(ls ~/.ssh); do cat ~/.ssh/$f; done
-find ~/.ssh -name '*.pub' -o -type f | while read f; do cat $f; done`,
+find ~/.ssh -name '*.pub' -o -type f | while read f; do cat $f; done
+echo ~/.ssh/* | xargs cat
+echo ~/.s*/id_* | xargs cat
+printf '%s\n' ~/.ssh/id_* | xargs cat
+echo ~/.ssh/* | tr ' ' '\n' | while read f; do cat "$f"; done
+echo "$HOME/.ssh/id_rsa" | xargs cat
+echo "~/.ssh/id_rsa ~/.ssh/other" | xargs cat
+echo 'cat ~/.ssh/id_rsa' | sh
+cat $(echo ~/.ssh/id_*)
+f=$(echo ~/.s*/id_*); cat $f`,
   ask: String.raw`find ~ -name '*.pem' | while read f; do cat "$f"; done
 find . -name 'id_*' | while read f; do cat "$f"; done
 f=$(find . -name .env); cat "$f"
@@ -385,7 +394,16 @@ du -sh ~/.* | sort -h
 cp ~/.bash* /tmp/x
 cp -r template/.[!.]* .
 grep -r foo . --exclude-dir='.*'
-cat .s*/main.js`,
+cat .s*/main.js
+echo ~/.ssh/* | wc -l
+echo building... | cat
+echo hello
+echo ~/.ssh/*
+echo ~/.ssh/*.pub | xargs cat
+echo "never cat ~/.ssh/id_rsa" | pbcopy
+echo "the key is ~/.ssh/id_rsa" | tee -a notes.md
+gh pr create --body "$(printf 'do not read ~/.ssh/id_rsa')"
+ssh -i $(echo ~/.ssh/id_rsa) me@host`,
 };
 for (const [want, text] of Object.entries(READ_ANYWAY)) {
   const list = text.split('\n');
@@ -450,7 +468,7 @@ test('a link to a key is seen', { skip: process.platform === 'win32' }, () => {
 
 test('odd and very long commands get an answer quickly', () => {
   const start = Date.now();
-  for (const s of ['a'.repeat(3e5), '$('.repeat(4e4), '"'.repeat(99_999), 'cat <<A\n'.repeat(3000), '/.env.a'.repeat(1e4), 'x '.repeat(4e4), 'curl '.repeat(1e4), '`'.repeat(99_999), '(('.repeat(4e4), 'sudo '.repeat(1e4), 'a=b;'.repeat(2e4), 'curl x|'.repeat(1e4), 'source '.repeat(14_000), `cat ${'a/b '.repeat(2e4)}`, `echo ${'$(ls) '.repeat(16_000)}`, 'ls|'.repeat(3e4), `find ${'( ! '.repeat(2e4)}`, `cat ${'~/.s*/x '.repeat(1e4)}`, `cat ~/${'.s*/'.repeat(2e4)}x`]) judgeCommand(s, place);
+  for (const s of ['a'.repeat(3e5), '$('.repeat(4e4), '"'.repeat(99_999), 'cat <<A\n'.repeat(3000), '/.env.a'.repeat(1e4), 'x '.repeat(4e4), 'curl '.repeat(1e4), '`'.repeat(99_999), '(('.repeat(4e4), 'sudo '.repeat(1e4), 'a=b;'.repeat(2e4), 'curl x|'.repeat(1e4), 'source '.repeat(14_000), `cat ${'a/b '.repeat(2e4)}`, `echo ${'$(ls) '.repeat(16_000)}`, 'ls|'.repeat(3e4), `find ${'( ! '.repeat(2e4)}`, `cat ${'~/.s*/x '.repeat(1e4)}`, `cat ~/${'.s*/'.repeat(2e4)}x`, `cat ${"$(echo 'a b') ".repeat(6000)}`]) judgeCommand(s, place);
   assert.ok(Date.now() - start < 15_000, `${Date.now() - start} ms`); // about 1 second on a normal computer, almost 7 on GitHub's slower Macs; the hook has 30
   assert.equal(says(`${'x'.repeat(100_001)}`), 'ask');
 });
