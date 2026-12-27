@@ -71,6 +71,30 @@ function real(p, seen = new Map()) {
   return follow(p) ?? (folder() === null ? p : path.join(folder(), path.basename(p)));
 }
 
+// The folders in a home folder that a pattern may open without their name being written.
+const KEY_DIRS = ['.ssh', '.gnupg', '.aws'];
+const HOMES = /^(\/(home|Users)\/[^/]+|\/root|\/var\/root|[A-Za-z]:\/Users\/[^/]+)$|\/~[\w-]*$/;
+
+/**
+ * The key folders that "~/.s*" or "~/.a*\/x" opens, written out. As in bash, only a pattern that
+ * starts with "." matches them. Only in a home folder: elsewhere ".*" means other things.
+ */
+function keyGlobs(word, place) {
+  if (word.length > 4096 || word.includes('\0') || !/[*?[]/.test(word)) return [];
+  const home = slashes(place.home).replace(/\/+$/, '');
+  const parts = slashes(resolve(word, place)).replace(/\/+$/, '').split('/');
+  const out = [];
+  for (let i = 1; i < Math.min(parts.length, 12) && out.length < 12; i++) {
+    if (parts[i][0] !== '.' || !/[*?[]/.test(parts[i])) continue;
+    const parent = parts.slice(0, i).join('/');
+    if (parent !== home && !HOMES.test(parent)) continue;
+    const rest = parts.slice(i + 1);
+    // Given whole, ~/.a* is read as a whole folder, and the keys of AWS are in it.
+    for (const dir of KEY_DIRS.filter(fits(parts[i]))) out.push([parent, dir, ...(rest.length || dir !== '.aws' ? rest : ['credentials'])].join('/'));
+  }
+  return out;
+}
+
 function names(word, place) {
   if (word.length > 4096 || word.includes('\0')) return [word];
   const p = resolve(word, place);
@@ -79,7 +103,7 @@ function names(word, place) {
 
 /** What a file is, if it matters: { kind: 'key' | 'env' | 'own' | 'settings' | 'starts' | 'company', what }. */
 export function fileKind(word, place) {
-  const all = names(word, place);
+  const all = [...names(word, place), ...keyGlobs(word, place)];
   const is = (re) => all.some((n) => re.test(n));
   if (place.protect?.some((t) => all.some((n) => t(n.replace(/\/+$/, ''))))) return { kind: 'company', what: 'a file your company protects' };
   // "secrets/*" also means the folder secrets as a whole: searching, copying or deleting it.
@@ -187,6 +211,7 @@ const CHANGES = /write|dump|unlink|remove|rename|copy|move|truncate|append|(['"]
 const STDIN_CODE = /^((ba|z|da|k|fi)?sh|python[\d.]*|node|perl|ruby|php|iex|invoke-expression|source|\.)$/;
 const LOOKS = /^(ls|dir|stat|test|\[|\[\[|mkdir|chmod|chown|touch|file|du|cd|pushd|realpath|readlink|dirname|basename|which|find|fd|tree|echo|printf)$/; // names only, not what is inside
 const SAYS = /^(echo|printf|true|:)$/;
+const LISTS = /^(ls|dir|find|fd|tree|realpath|readlink)$/; // what they write is the names of files
 const TEXT_AFTER = { git: /^(commit|log|grep|tag|stash|notes)$/, gh: /^(pr|issue|release|api|search)$/ };
 const READS = /^(cat|bat|less|more|head|tail|grep|egrep|fgrep|rg|ag|sed|awk|gawk|cut|sort|uniq|nl|tac|strings|xxd|od|hexdump|base64|openssl|tee|cp|mv|scp|rsync|curl|wget|nc|ncat|tar|zip|gzip|python[\d.]*|node|perl|ruby|php|jq|yq|dd|type|get-content|gc|code|vim?|nano)$/;
 const WRITES = /^(tee|touch|cp|mv|install|ln|sed|perl|truncate|dd|rm|rsync|set-content|add-content|out-file|copy-item|move-item|remove-item)$/;
@@ -270,20 +295,109 @@ function looksFor(test, pattern, near, place) {
   return SSH_NAMES.some(fit) ? 'key' : KEY_NAMES.some(fit) ? 'maybe' : null;
 }
 
-/** Whether find leaves out what the test at i fits: "! -name x", "-name x -prune", also in brackets. */
-function leftOut(args, i) {
-  const not = (k) => args[k] === '!' || args[k] === '-not';
-  const close = args.indexOf(')', i);
-  return not(i - 1) || args[i + 2] === '-prune' || (close !== -1 && args.lastIndexOf('(', i) !== -1 && (not(args.lastIndexOf('(', i) - 1) || args[close + 1] === '-prune'));
+/**
+ * The tests of find that leave files out, as their places in the words: "! -name x",
+ * "-name x -prune -o", also in brackets. Two "!" take each other back, and "-prune" leaves
+ * out only when "-o" follows it: without that, what fits is what goes on to "-exec".
+ */
+function leftOut(args) {
+  const close = new Map();
+  const open = [];
+  args.forEach((a, i) => {
+    if (a === '(') open.push(i);
+    else if (a === ')' && open.length) close.set(open.pop(), i);
+  });
+  const prunes = (k) => {
+    for (let n = 0; args[k] === '-type' && n < 3; n++) k += 2;
+    return args[k] === '-prune' && /^-(o|or)$/.test(args[k + 1]);
+  };
+  const out = new Set();
+  const groups = [{ not: false, pruned: false }];
+  let not = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    const group = groups[groups.length - 1];
+    if (a === '!' || a === '-not') {
+      not = !not;
+      continue;
+    }
+    if (a === '(') groups.push({ not: group.not !== not, pruned: group.pruned || (close.has(i) && prunes(close.get(i) + 1)) });
+    else if (a === ')') groups.length > 1 && groups.pop();
+    else if (/^-(i?name|i?path|i?wholename|i?regex)$/.test(a)) {
+      if ((group.not !== not) !== (group.pruned || prunes(i + 2))) out.add(i);
+      i++; // the pattern itself
+    }
+    not = false;
+  }
+  return out;
 }
 
-/** Whether a command shows or copies the files it is given, also through sh -c. */
-function opens(cmd) {
-  const publicPart = ({ name, args }) => name === 'openssl' && /^(x509|verify|crl|req)$/.test(args[0]); // such as when a certificate ends
-  return [cmd, ...innerCode(cmd).flatMap((code) => commands(code))].some((c) => programs(c).some((p) => READS.test(p.name) && !publicPart(p)));
+// Programs that get file names and do not show what is in the files.
+const NAMES_ONLY = /^(true|false|:|wc|cksum|shasum|(sha\d+|md5|b2)sum)$/;
+// Programs that get names from a pipe and only pick, order or reword them.
+const SIFTS = /^(cat|tee|head|tail|sort|uniq|e?grep|fgrep|rg|cut|tr|nl|column|less|more|tac|rev|sed|g?awk|mawk)$/;
+
+/** The program a command starts, past sudo, xargs and their options. */
+function started({ words }) {
+  // "xargs -I {} ls": the word after -I is not the program.
+  const at = words.findIndex((w) => /(^|\/)xargs$/.test(w));
+  return programs({ words: at === -1 ? words : words.filter((w, i) => i <= at || !/^-[IdEaLPns]$/.test(words[i - 1])) })[0];
 }
 
-/** find that looks for keys and opens or deletes them, by itself or through xargs or cat $(find ...). */
+/** Whether a command does no more with the files it is given than name, count or sign in with them. */
+function namesOnly(cmd, depth = 0) {
+  const p = started(cmd);
+  if (!p) return false;
+  const { name, args } = p;
+  if (name === 'xargs') return true; // by itself it says what it gets
+  if (name === 'openssl') return /^(x509|verify|crl|req)$/.test(args[0]); // such as when a certificate ends
+  if (/^(ba|z|da|k|fi)?sh$/.test(name)) {
+    // sh -c is as harmless as what it runs. A shell without -c runs the file itself.
+    const code = depth < 3 ? innerCode(cmd) : [];
+    return code.length > 0 && code.every((text) => commands(text).every((c) => !c.from.length && (!c.words.length || /^(fi|done|esac)$/.test(c.words[0]) || namesOnly(c, depth + 1))));
+  }
+  if (/^(find|fd)$/.test(name) && args.some((a) => /^(-(exec|execdir|ok|okdir|delete|x|X)|--exec(-batch)?)$/.test(a))) return false;
+  return LOOKS.test(name) || SSH.test(name) || SAYS.test(name) || NAMES_ONLY.test(name);
+}
+
+/** What a command does with the file names sent to it: 'opens' them, ends them, or hands them 'on'. */
+function takes(to, piped) {
+  const p = started(to);
+  if (!p || to.to.includes('$()')) return 'opens'; // no program: a variable takes the names
+  const { name, args } = p;
+  if (piped && SIFTS.test(name) && !to.words.some((w) => /(^|\/)xargs$/.test(w))) {
+    // These can be told to open the files they are sent, or to run them.
+    if (name === 'tee' && args.includes('$()')) return 'opens'; // tee >(...)
+    if (name === 'sort' && args.some((a) => a.startsWith('--files0'))) return 'opens';
+    if (/awk$/.test(name) && args.some((a) => /getline|system|\|\s*["a-z]|ARGV|^-f/.test(a))) return 'opens';
+    if (name === 'sed' && args.some((a) => /(^|[;{}\n\d$/])\s*[erR](\s|$)|[/|#,][gip\dIm]*e[gip\dIm]*($|[;\s}])/.test(a))) return 'opens';
+    return /^(rg|[ef]?grep)$/.test(name) && args.some((a) => /^(-[a-zA-Z]*[cq][a-zA-Z]*|--(count|quiet|silent))$/.test(a)) ? 'ends' : 'on';
+  }
+  if (!namesOnly(to)) return 'opens';
+  // What these write has no file names in it.
+  return /^(wc|test|\[|\[\[|cksum|shasum|(sha\d+|md5|b2)sum)$/.test(name) || SSH.test(name) ? 'ends' : 'on';
+}
+
+/**
+ * Whether the file names a command writes reach something that may open the files: by a pipe,
+ * a loop, a variable or $(...). It is not shown that it reads them: all but the harmless count.
+ */
+function reaches(cmd) {
+  if (cmd.to.includes('$()')) return true; // "> >(...)"
+  for (let from = cmd, steps = 0; from.next; from = from.next) {
+    const to = from.next;
+    const piped = to !== from.inside;
+    // Asked once for each command: one command may get the output of thousands of $(...).
+    const did = ((to.takes ??= {})[piped] ??= takes(to, piped));
+    if (did !== 'on' || ++steps > 20) return did !== 'ends';
+  }
+  return false;
+}
+
+// Files in a key folder that may be read.
+const PUBLIC_FILE = /^([^/]*\.pub|config|known_hosts|authorized_keys)$/i;
+
+/** find that looks for keys and opens or deletes them, or hands their names to what may. */
 function judgeFind({ name, args }, cmd, place) {
   if (name !== 'find') return null;
   const at = (re) => args.flatMap((a, i) => (re.test(a) && args[i + 1] ? [i] : [])).slice(0, 40); // a few, so this stays quick
@@ -291,17 +405,23 @@ function judgeFind({ name, args }, cmd, place) {
     const end = args.findIndex((a, k) => k > i && /^[;+]$/.test(a));
     return { words: args.slice(i + 1, end === -1 ? undefined : end) };
   });
-  const next = [];
-  for (let c = cmd.next; c && next.length < 10; c = c.next) if (c === cmd.inside || c.words.some((w) => /(^|\/)xargs$/.test(w))) next.push(c);
-  const deletes = args.includes('-delete') || does.some((c) => programs(c).some((p) => /^(rm|shred|unlink)$/.test(p.name)));
-  if (!deletes && !does.some(opens) && !next.some(opens)) return null;
+  const removes = (c) => /^(rm|shred|unlink)$/.test(started(c)?.name);
+  const deletes = args.includes('-delete') || does.some(removes);
+  const opens = does.some((c) => !removes(c) && !namesOnly(c)) || reaches(cmd);
+  if (!deletes && !opens) return null;
   const rest = args.slice(Math.max(0, args.findIndex((a) => !/^-([HLP]|O\d)$/.test(a))));
   const end = rest.findIndex((a) => /^[-(!]/.test(a));
   const from = rest.slice(0, end === -1 ? undefined : end).slice(0, 40);
   if (!from.length) from.push('.');
   const cwd = folder('.', place);
   const near = !hasHome(cwd, place) && from.every((f) => `${folder(f, place)}/`.startsWith(`${cwd}/`));
-  const found = at(/^-(i?name|i?path|i?wholename|i?regex)$/).filter((i) => !leftOut(args, i)).map((i) => looksFor(args[i], args[i + 1], near, place));
+  const out = leftOut(args);
+  const tests = at(/^-(i?name|i?path|i?wholename|i?regex)$/).filter((i) => !out.has(i));
+  // Starting in a folder with keys, any file may be one, unless only public ones are asked for.
+  const inKeys = from.some((f) => /(^|\/)\.(ssh|gnupg|aws)(\/|$)/i.test(folder(f, place)) || fileKind(f, place)?.kind === 'key');
+  const onlyPublic = tests.length > 0 && !args.some((a) => /^-(o|or)$/.test(a)) && tests.every((i) => PUBLIC_FILE.test(args[i + 1]));
+  if (opens && inKeys && !onlyPublic) return deny('this opens the files in a folder that holds your keys.');
+  const found = tests.map((i) => looksFor(args[i], args[i + 1], near, place));
   const what = `this looks for files that hold keys or passwords, and ${deletes ? 'deletes' : 'opens'} them.`;
   if (found.includes('key') && !near) return deny(what);
   if (found.some(Boolean) || (deletes && from.some((f) => fileKind(f, place)?.kind === 'key'))) return ask(`${what} Allow it only if you want that.`);
@@ -382,8 +502,9 @@ function judgeFiles({ name, args }, cmd, place) {
   if (SAYS.test(name) || text) return out;
   // The first word of grep, sed and awk is what they look for, not a file.
   const skip = /^(e|f)?grep$|^(rg|ag|sed|g?awk|jq|yq)$/.test(name) && !args.some((a) => /^(-e|-f|--regexp|--file)$/.test(a)) ? args.findIndex((a) => !a.startsWith('-')) : -1;
+  const excluded = name === 'find' ? leftOut(args) : null;
   args.forEach((a, i) => {
-    if (i === skip || !a || (name === 'export' && NAMES_KEY.test(a))) return;
+    if (i === skip || excluded?.has(i - 1) || !a || (name === 'export' && NAMES_KEY.test(a))) return;
     // Also "of=path", "--file=path", "@path" as curl takes it, "host:path" and "from:to" for docker.
     const parts = new Set(a.includes('\n') ? [] : [a, ...a.split(/[=,:@]/)].filter((p) => p && !/^-{1,2}[\w-]*$/.test(p)));
     // Code given on the command line: python -c "open('/home/me/.ssh/id_rsa')".
@@ -424,7 +545,8 @@ export function judgeCommand(text, place, depth = 0) {
   let net = false; // the pipe carries something from the internet
   const saved = new Set(); // files it was saved to
   run.forEach((c, n) => {
-    c.feeds = !!run[n + 1]?.pipe && programs(run[n + 1]).some((p) => READS.test(p.name)) && programs(run[n + 1]).length > 1; // ls ... | xargs cat
+    // ls ... | xargs cat, or ls ... | while read f. What lists files also hands them on through $(...).
+    c.feeds = (!!run[n + 1]?.pipe || LISTS.test(programs(c)[0]?.name)) && reaches(c);
     net = fetches(c) || (net && c.pipe);
     if (net && c.pipe && runsInput(c)) out.push(unread);
     if (net) {

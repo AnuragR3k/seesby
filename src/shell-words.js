@@ -30,6 +30,8 @@ export function commands(text, depth = 0) {
     if (cmd.words.length || cmd.to.length || cmd.from.length) out.push(cmd);
     fresh(pipe);
   };
+  // A pipe into "( ... )" or "{ ... }", or with the next command on a new line, is still a pipe.
+  const stillPiped = () => cmd.pipe && !cmd.words.length && !cmd.to.length && !cmd.from.length;
   const inner = (s) => {
     if (depth >= 8) return;
     for (const c of commands(s, depth + 1)) {
@@ -114,7 +116,7 @@ export function commands(text, depth = 0) {
       endWord();
       const at = docs;
       docs = [];
-      endCommand(false);
+      endCommand(stillPiped());
       for (const d of at) {
         const lines = text.slice(i + 1).split('\n');
         const stop = lines.findIndex((l) => l.trim() === d.mark);
@@ -133,7 +135,8 @@ export function commands(text, depth = 0) {
         into = 'to';
         continue;
       }
-      endCommand(pipe);
+      endWord();
+      endCommand(pipe || (/[({]/.test(c) && stillPiped()));
       if (/[&|]/.test(text[i + 1] ?? '')) i++;
     } else if (/\s/.test(c)) endWord();
     else word = (word ?? '') + c;
