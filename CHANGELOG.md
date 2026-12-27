@@ -5,6 +5,9 @@
 - `seesby guard` stops commands that ask a cloud computer for its keys (AWS, Google Cloud, Azure,
   Oracle, Alibaba), also when the address is written as a number, and has you decide about other
   questions to the same address. Codex cannot ask, so there these are stopped.
+- `seesby guard` now sees `find` look for keys by name and open or delete them, also through
+  `xargs`. It has you decide before your home folder or a folder with keys is packed with `tar`,
+  `zip` or `7z`, and before `curl -d "$(env)"` sends all your variables to someone else.
 - New warnings for MCP servers written in Python or JavaScript: SL044, a tool that runs any
   command, and SL045, a server that runs commands for anyone on the network. They read the code,
   so they find the plain cases only.
