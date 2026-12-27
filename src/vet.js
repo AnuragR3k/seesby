@@ -8,7 +8,7 @@ import { LISTED, agentFolders } from './check.js';
 import { mcpServerItems } from './inventory.js';
 import { checkPolicy, withLevels } from './policy.js';
 import { VetError, fromGithub, fromNpm, fromPypi } from './registry.js';
-import { SEVERITIES, finding, redact } from './rules.js';
+import { SEVERITIES, finding, redact, serverFindings } from './rules.js';
 import { scan } from './scan.js';
 import { checkText } from './text.js';
 import { cleanName, inModules, isDir, parseJson } from './util.js';
@@ -148,6 +148,7 @@ function contents(p, files, item) {
   const danger = [...checkText(lifecycle).danger, ...checkText(code.filter(shell), options).danger, ...maybe.filter((s) => !mentions.includes(s))];
   if (mentions.length) out.push(finding('SL109', item, `Found: ${mentions.slice(0, 5).join('; ')}${mentions.length > 5 ? `; and ${mentions.length - 5} more` : ''}.`));
   if (danger.length) out.push(finding('SL040', item, `Found: ${danger.slice(0, 5).join('; ')}${danger.length > 5 ? `; and ${danger.length - 5} more` : ''}.`));
+  out.push(...serverFindings(item, code));
   const scrambled = [...code, ...lifecycle].filter((f) => (f.text.match(/\b_0x[0-9a-f]{4,}\b/g) ?? []).length >= 100);
   if (scrambled.length) out.push(finding('SL108', item, `Found in ${scrambled.slice(0, 3).map((f) => cleanName(f.path, 100)).join(', ')}${scrambled.length > 3 ? ` and ${scrambled.length - 3} more` : ''}.`));
   const needs = manifest ? Object.keys({ ...manifest.dependencies, ...manifest.optionalDependencies }).length : null;
@@ -201,7 +202,8 @@ function localFolder(dir, home) {
   const tree = walk(root);
   const things = agentThings(root, home, tree);
   const npm = tree.names.includes('package.json');
-  const python = tree.names.some((name) => /^(pyproject\.toml|setup\.py|setup\.cfg|__init__\.py|[^/]+\.dist-info\/METADATA)$/.test(name));
+  // Many servers are only a Python file or two, with no package around them.
+  const python = tree.names.some((name) => /^(pyproject\.toml|requirements\.txt|[^/]+\.py|setup\.cfg|[^/]+\.dist-info\/METADATA)$/.test(name));
   const result = { what: dir, version: null, from: 'folder', about: {}, ...things };
   if (!npm && !python) return result;
 
@@ -295,7 +297,8 @@ export async function vet(words, { cwd, policy, now = Date.now(), hosts, osvUrl,
       const left = writeFiles(got.files, dir, got);
       const at = path.resolve(dir, t.folder);
       if ((at !== dir && !at.startsWith(dir + path.sep)) || !isDir(at)) throw new VetError(`${name} has no folder "${cleanName(t.folder, 200)}".`);
-      r = { what: name + (t.folder ? `/${t.folder}` : ''), version: t.ref, from: 'GitHub', about: { files: got.files.length, notOpened: left.length }, ...agentThings(at, home) };
+      const inside = localFolder(at, home);
+      r = { ...inside, what: name + (t.folder ? `/${t.folder}` : ''), version: t.ref, from: 'GitHub', about: { ...inside.about, files: got.files.length, notOpened: left.length + (inside.about.notOpened ?? 0) } };
     } else r = await vetPackage(t, { dir, home, policy, now, hosts, osvUrl, onAsk });
     r.findings = r.findings.map((f) => ({ ...f, ...BEFORE[f.rule] })).map((f) => (policy ? withLevels(f, policy) : f))
       .sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.rule.localeCompare(b.rule));

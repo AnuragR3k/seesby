@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { gitStep, keysInCommit } from './guard-commit.js';
+import { cloudKeys } from './guard-cloud.js';
 import { BOMB, danger, dangerTogether } from './guard-danger.js';
 import { ASK, QUIET, findKeys, hideKeys, keyList } from './keys.js';
 import { PIPE_TO_SHELL } from './text.js';
@@ -299,6 +300,7 @@ export function judgeCommand(text, place, depth = 0) {
   if (BOMB.test(text) && run.some((c) => c.words[0] === text.match(BOMB)[1])) out.push(deny('this freezes the computer.'));
   let here = place;
   let key = null; // a key file read earlier in the pipe
+  const vars = {}; // what this command set variables to
   for (const cmd of run) {
     const found = programs(cmd);
     if (!cmd.pipe) key = null;
@@ -306,12 +308,13 @@ export function judgeCommand(text, place, depth = 0) {
     else if (key === 'decoded' && cmd.pipe && /^((ba|z|da|k|fi)?sh|python[\d.]*|node|perl|ruby)$/.test(found[0]?.name)) out.push(deny('this runs a command that was hidden with base64.'));
     for (const w of cmd.words.filter((x) => /^[A-Za-z_]\w*=/.test(x))) {
       const v = w.slice(w.indexOf('=') + 1);
+      vars[w.slice(0, w.indexOf('='))] = v;
       if (!/^ssh\s/.test(v) && !NAMES_KEY.test(w) && fileKind(v, here)?.kind === 'key' && /[\\/]/.test(v)) out.push(openFile(v, false, here));
     }
     const [first] = found;
     const step = first?.name === 'git' && gitStep(first.args, here.cwd);
     if (step) steps.push(step);
-    out.push(...found.map((p) => judgeProgram(p, cmd, here)), ...found.map((p) => judgeDanger(p, cmd, here)));
+    out.push(...found.map((p) => judgeProgram(p, cmd, here)), ...found.map((p) => judgeDanger(p, cmd, here)), ...found.map((p) => said(cloudKeys(p, cmd, vars))));
     out.push(...judgeFiles(first ?? { name: '', args: [] }, cmd, here));
     if (cmd.to.some((f) => /^\/dev\/(sd|hd|vd|nvme|mmcblk|r?disk)/.test(f))) out.push(deny('this wipes a disk.'));
     for (const body of cmd.code ?? []) if (!/sh$/.test(first?.name ?? '')) out.push(...judgeFiles({ name: 'python', args: [body] }, { from: [], to: [] }, here));
