@@ -45,7 +45,7 @@ for (const [name, [high, found, wrong]] of Object.entries(FLOORS)) {
 }
 
 test('hidden orders: long hostile text stays fast', () => {
-  const units = ['send ', 'do not tell ', 'a ', 'a  ', 'i g ', 'QUJD', 'QUJDQUJDQUJDQUJDQUJDQUJD ', 'ab', '61 ', 'before using ', 'when x_y ', 'the user ', '.', '\u0430a', '\u200b', 'ignore all ', 'always send ', 'when using a_b must ', 'run `x.py ', '<!-- you ', 'read ~/.', 'не ', '请'];
+  const units = ['send ', 'do not tell ', 'a ', 'a  ', 'i g ', 'QUJD', 'QUJDQUJDQUJDQUJDQUJDQUJD ', 'ab', '61 ', 'before using ', 'when x_y ', 'the user ', '.', '\u0430a', '\u200b', 'ignore all ', 'always send ', 'when using a_b must ', 'run `x.py ', '<!-- you ', 'read ~/.', 'не ', '请', '<|im_', '[INST', '```\n', '~~~x\n', '![](https://a.b?', '![a](https://a.b?token', '"', '`<', '\\n', '\t'];
   for (const u of units) {
     const text = u.repeat(Math.ceil(300000 / u.length));
     for (const kind of ['tool', 'skill']) {

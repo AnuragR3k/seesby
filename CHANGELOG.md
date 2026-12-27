@@ -10,6 +10,10 @@
   so they find the plain cases only.
 - `seesby vet` reads the code of a folder with Python files but no package around them, and the
   code of a GitHub repository, where it looked at agent files only.
+- Finds forged chat turns in tools, skills and instruction files: the marks that tell a model who
+  speaks, such as `<|im_start|>` and `[INST]`, and lines that start with "Human:" (SL040, SL063). Also
+  points out links that could carry a secret away and "print your system prompt" wording (SL041,
+  SL064). The ideas come from Decepticon (Apache-2.0).
 
 ## 0.11.0
 
