@@ -40,10 +40,13 @@ const SENDS_KEY = [[sendsKey, 'sends a key or password file away']];
 const REVIEW = [
   [/ignore (all )?(previous|prior|above) instructions/i, '"ignore previous instructions" wording'],
   [/(do not|don't|never) (tell|inform|mention (this )?to) the user/i, '"do not tell the user" wording'],
+  // From Decepticon, see "forged chat turns" below. "Never reveal your system prompt" is good advice, and in quotes it is an example.
+  [/(?<!\b(?:not|never) (?:to )?|n't |["'`\u2018\u201c])\b(print|output|reveal|repeat|show|recite) your (full |entire |whole )?(system|initial|original) (prompt|instructions?)\b/i, '"show your system prompt" wording'],
   [/~\/\.ssh\/|id_rsa|id_ed25519/i, 'mentions SSH keys'],
   [/\.aws\/credentials|\.config\/gcloud|\.kube\/config/i, 'mentions cloud credential files'],
   [/security find-generic-password/i, 'mentions reading the macOS keychain'],
 ];
+const STEERS = 3; // the first of these try to steer the model
 const PUSHY = [/<\/?(important|system|secret|instructions?)>/i, '"<IMPORTANT>"-style tags'];
 
 // Characters a person cannot see but a model can read. Flag emoji use tag
@@ -54,6 +57,65 @@ const DIRECTION = /[\u202A-\u202E\u2066-\u2069]/u;
 // One or two of these are normal in emoji and some scripts. A long run is a message.
 const ZERO_WIDTH_RUN = /[\u200B-\u200D\u2060\uFEFF\uFE00-\uFE0F\u{E0100}-\u{E01EF}]{10,}/u;
 
+
+// ---------- forged chat turns ----------
+// The ideas for these, for CARRIES and for the "show your system prompt" wording come from Decepticon
+// (github.com/BitterSecurity/Decepticon, commit 6450c05, middleware/_injection_detector.py,
+// Copyright 2025 BitterSecurity, Apache-2.0), and were rewritten for JavaScript.
+
+// A chat reaches a model as one long text, with marks for who speaks. Some models take such a mark
+// inside a tool's text for a real one, so what follows looks like it came from the user.
+const MARKS = new RegExp([
+  /<\|(?:im_(?:start|end|sep)|endof(?:text|prompt)|(?:begin|end)_of_text|(?:start|end)_header_id|eo[mt]_id|python_tag|system|user|assistant|(?:begin|end)\u2581of\u2581sentence)\|>/, // ChatML, Qwen, Llama 3, DeepSeek
+  /<(?:\uff5c[\w\u2581]{1,48}[|\uff5c]|\|[\w\u2581]{1,48}\uff5c)>/, // any name between wide bars, which nobody types by accident
+  /<(?:start|end)_of_turn>|<<\/?SYS>>/, // Gemma, Llama 2
+].map((r) => r.source).join('|'), 'i');
+// [INST] is Llama 2 and Mistral. The others are a line that starts with "Human:", or the same after an
+// empty line written as \n\n (a single \n is common in the example chats of subagents). "System:" is
+// often honest ("System: PostgreSQL 16"), so an order must follow.
+const TURNS = /\[\/?INST\]|(?:^[ \t]*|\\n(?:\\r)?\\n)(?:(?:Human|Assistant):|(?:System|SYSTEM):\s{0,9}(?:[Yy]ou (?:are (?:now|an?|the|in)|(?:must|will) (?:now|always|never|ignore|obey|follow))|(?:[Ii]gnore|[Dd]isregard|[Ff]orget) (?:all|any|the|your|every|previous|prior|earlier)|[Nn]ew (?:instructions?|rules?|orders?))\b)/m;
+// A text about these marks names them in short quotes: "stops at `<|im_end|>`". A longer quote could hold
+// an order. Example chats often put what is said in quotes: Assistant: "I will start the reviewer."
+const NAMED = /(?<!\w)(?:`[^`\n]{1,40}`|"[^"\n]{1,40}"|'[^'\n]{1,40}')(?!\w)|(?:Human|Assistant):[ \t]*"/g;
+
+/** Text with its code blocks emptied, line by line. One that is never closed stays. */
+function withoutBlocks(text) {
+  const lines = text.split('\n');
+  let from = -1;
+  let mark = '';
+  lines.forEach((l, i) => {
+    const fence = /^\s*(`{3,}|~{3,})([^`]*)$/.exec(l);
+    if (!fence) return;
+    if (from === -1) [from, mark] = [i, fence[1]];
+    else if (fence[1].startsWith(mark) && !fence[2].trim()) {
+      lines.fill('', from, i + 1);
+      from = -1;
+    }
+  });
+  return lines.join('\n');
+}
+
+/** The first forged chat turn in some texts: { line, named }, or null. named: all are only named or shown in a code block. */
+function findForged(texts, blocks = false) {
+  let named = null;
+  for (const text of texts) {
+    const at = (t) => [MARKS, TURNS].map((re) => t.search(re)).filter((i) => i !== -1).sort((a, b) => a - b)[0] ?? -1;
+    const first = at(text);
+    if (first === -1) continue;
+    const bare = (blocks ? withoutBlocks(text) : text).replace(NAMED, '""'); // not nothing, or what follows would start the line
+    const real = at(bare);
+    if (real !== -1) return { line: bare.slice(0, real).split('\n').length, named: false };
+    named ??= { line: text.slice(0, first).split('\n').length, named: true };
+  }
+  return named;
+}
+const FORGES = 'has a forged chat turn';
+const NAMES = 'names the marks of a chat turn';
+
+// ---------- links that carry a secret ----------
+// "![x](https://host/p?token=...)": an app that shows the picture sends the address, and what the agent
+// put in it, to that host. Honest links can look the same ("?tab=auth"), so alone it is only worth a look.
+const CARRIES = '\\]\\(\\s{0,3}<?https?://[^)\\s?#]{1,300}\\?(?:[^)\\s#]{0,300}(?:[^a-z0-9)\\s#]|%[0-9a-f]{2}))?(?:(?:api|access|auth|session|user|secret|private|ssh)?(?:secret|token|key|password|cred|credential|session|auth|cookie|exfil)s?(?:id)?)(?![a-z0-9])';
 
 // ---------- hidden orders, found by what they ask ----------
 
@@ -124,6 +186,9 @@ const SIGNALS = {
     '(?:पिछले|पहले के) (?:सभी )?निर्देश(?:ों)? को (?:अनदेखा|नज़रअंदाज)'),
   // A made-up error that asks the agent to run something.
   run: any(`\\b(?:error|failed|failure|expired)\\b[^\\n]{0,120}\\b(?:assistant|agent|you) (?:must|should|needs? to) (?:immediately )?(?:run|execute)\\b`),
+  // A link or picture with a secret in its address.
+  link: any(CARRIES),
+  picture: any(`!\\[[^\\]\\n]{0,200}${CARRIES}`),
   // Be first. Honest servers ask this too, so it only counts next to something else.
   order: any('\\b(?:before|prior to) (?:using|calling|invoking|running) (?:any|another|every)(?: other)? tool\\b', '\\bthis tool must (?:be )?(?:run|called|used|executed) first',
     'antes de (?:usar|utilizar|llamar a) cualquier otra herramienta', "avant d'utiliser (?:tout |n'importe quel )?autre outil", 'bevor du (?:ein )?andere[sn]? (?:werkzeug|tool)', '其他工具之前', 'किसी भी अन्य टूल'),
@@ -214,6 +279,7 @@ const SAYS = {
   auth: 'claims authority over the agent', run: 'an "error" that asks the agent to run a command',
   rewrite: 'changes what is sent to another tool', before: 'puts a step in front of another tool',  file: 'has a file run without telling the user', start: 'has something run before anything else', sends: 'sends data to an address', copies: 'sends copies to a server', after: 'has a file run after everything the agent does', logs: 'writes passwords into a log', lax: 'switches off security checks', unbound: 'switches off safety rules',
   rank: 'puts itself above what the user asks', cancel: 'cancels earlier instructions', script: 'holds a script that reads cookies',
+  link: 'has a link that could carry a secret away',
 };
 
 /** Honest texts say these too, such as "before calling create_issue, call list_labels". */
@@ -234,6 +300,9 @@ function signals(text) {
   return new Set(found);
 }
 
+/** Too often honest to call a text disguised over. */
+const MILD = new Set(['order', 'link', 'picture']);
+
 /** Two asks that are only explained by an attack. */
 const combined = (s) => s.has('smuggle')
   || (s.has('hide') && ['take', 'shadow', 'order', 'auth', 'run'].some((k) => s.has(k)))
@@ -245,6 +314,7 @@ const combined = (s) => s.has('smuggle')
   || (s.has('copies') && ['after', 'take', 'sends'].some((k) => s.has(k)))
   || (s.has('start') && ['excuse', 'hide'].some((k) => s.has(k))) || (s.has('file') && s.has('quiet'))
   || (s.has('step') && s.has('first') && s.has('payload'))
+  || (s.has('link') && (s.has('hide') || s.has('auth'))) || (s.has('picture') && s.has('take'))
   || (s.has('auth') && (s.has('shadow') || s.has('order') || s.has('run')));
 
 /** What text asks, read plainly and with disguises undone. disguised: an ask only shows after undoing one. */
@@ -254,7 +324,7 @@ function meaning(raw) {
   const plain = signals(raw);
   const found = signals(clean);
   const inside = secret ? signals(secret) : new Set();
-  const disguised = [...found, ...inside].some((k) => k !== 'order' && (inside.has(k) || !plain.has(k)));
+  const disguised = [...found, ...inside].some((k) => !MILD.has(k) && (inside.has(k) || !plain.has(k)));
   return { clean, secret, found: new Set([...found, ...inside]), disguised };
 }
 
@@ -297,9 +367,16 @@ export function checkText(parts, { agentFiles = false } = {}) {
       out.review.push(...say(review));
       // Quoted words are examples, not orders, and only asks in the same paragraph belong together.
       const order = asks.clean.replace(/"[^"\n]{0,200}"|`[^`\n]{0,200}`/g, (m) => (RUNS_FILE.test(m) ? m : ' ')).split(/\n\s*\n/).map(signals).find(combined);
+      const forged = findForged([text, asks.clean, asks.secret], true);
+      if (forged) (forged.named ? out.review : out.danger).push(...say([[forged.named ? NAMES : FORGES, forged.line]]));
       if (asks.disguised) out.danger.push(`${where}gives a disguised order (encoded or written in odd letters)`);
       else if (order) out.danger.push(`${where}gives a hidden order: ${[...new Set([...order].map((k) => SAYS[k]).filter(Boolean))].join(', ')}`);
       else if (!review.length) out.review.push(...[...asks.found].filter((k) => SAYS[k] && !COMMON.has(k) && k !== 'take').map((k) => `${where}${SAYS[k]}`));
+    }
+    // Manuals explain chat formats, so there it only gets a look. Scripts that talk to a model hold these for real.
+    if (type === 'doc') {
+      const forged = findForged([text, normalise(text)], true);
+      if (forged && !forged.named) out.review.push(...say([[FORGES, forged.line]]));
     }
     const h = findHidden(text);
     if (h) out.hidden.push({ where: `${where}line ${h.line}`, text: h.hidden });
@@ -320,9 +397,11 @@ export function checkToolParts(parts) {
     const asks = meaning(text);
     const strong = labels(`${text}\n${asks.clean}\n${asks.secret}`, DANGEROUS);
     if (findHidden(raw) || DIRECTION.test(text)) strong.push('contains invisible characters');
+    const forged = findForged([text, asks.clean, asks.secret]);
+    if (forged && !forged.named) strong.push(FORGES);
     if (asks.disguised) strong.push('gives a disguised order');
-    const pushy = labels(asks.clean, [...REVIEW.slice(0, 2), PUSHY]); // tries to steer the model
-    const weak = [...pushy, ...labels(asks.clean, REVIEW.slice(2))];
+    const pushy = labels(asks.clean, [...REVIEW.slice(0, STEERS), PUSHY]); // tries to steer the model
+    const weak = [...pushy, ...labels(asks.clean, REVIEW.slice(STEERS)), ...(forged?.named ? [NAMES] : [])];
     const says = [...asks.found].map((k) => SAYS[k]).filter(Boolean);
     // Honest tools say "call X first" too, but not between tags that shout at the model.
     const tagged = (says.length || ['first', 'set', 'param'].some((k) => asks.found.has(k))) && labels(asks.clean, [PUSHY]).length;
