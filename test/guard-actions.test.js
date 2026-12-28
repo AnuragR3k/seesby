@@ -473,6 +473,65 @@ test('odd and very long commands get an answer quickly', () => {
   assert.equal(says(`${'x'.repeat(100_001)}`), 'ask');
 });
 
+test('a slow disk does not hold the guard up, and what was not checked is asked about', () => {
+  const files = Array.from({ length: 12_000 }, (_, i) => `c${i}`).join(' ');
+  const native = fs.realpathSync.native;
+  // As for /home on a Mac, where each path takes about 50 ms.
+  fs.realpathSync.native = (p) => {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    return p;
+  };
+  try {
+    const start = Date.now();
+    assert.equal(says('cat a.js b.js'), 'ok');
+    assert.equal(says(`cat ${files}`), 'ask');
+    assert.equal(says(`bash -c "cat ${files}"`), 'ask');
+    assert.ok(Date.now() - start < 15_000, `${Date.now() - start} ms`);
+  } finally {
+    fs.realpathSync.native = native;
+  }
+});
+
+test('files in a folder that is not there are not looked up one by one', () => {
+  const native = fs.realpathSync.native;
+  let asked = 0;
+  fs.realpathSync.native = (p) => {
+    asked++;
+    return native(p);
+  };
+  try {
+    const gone = path.join(os.tmpdir(), 'seesby-not-there', 'proj');
+    judgeCommand(`cat ${Array.from({ length: 1000 }, (_, i) => `c${i}`).join(' ')}`, { cwd: gone, home: gone });
+    assert.ok(asked < 10, `${asked}`);
+  } finally {
+    fs.realpathSync.native = native;
+  }
+});
+
+test('on Windows, a web address or a share does not make the guard connect to it', { skip: process.platform !== 'win32' }, () => {
+  const native = fs.realpathSync.native;
+  const asked = [];
+  fs.realpathSync.native = (p) => {
+    asked.push(p);
+    return p;
+  };
+  const shares = () => asked.splice(0).filter((p) => /^[\\/]{2}/.test(p));
+  const p = { cwd: 'C:\\proj', home: 'C:\\Users\\me' };
+  try {
+    for (const c of ['curl http://192.0.2.1/a/b', 'git clone https://host.invalid/a/b', 'cat //host.invalid/share/x', 'cd //host.invalid/share && cat x', 'cat //?/UNC/host.invalid/share/x']) {
+      judgeCommand(c, p);
+      assert.deepEqual(shares(), [], c);
+    }
+    judgeAction('Read', { file_path: '\\\\host.invalid\\share\\x' }, p);
+    assert.deepEqual(shares(), []);
+    // A project that is on a share is already connected to it, so links there are followed.
+    judgeCommand('cat x', { ...p, cwd: '\\\\files\\share\\proj' });
+    assert.ok(shares().length);
+  } finally {
+    fs.realpathSync.native = native;
+  }
+});
+
 test('the log keeps what was stopped, without passwords', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-log-'));
   assert.match(stopsText(readStops(home)), /not stopped anything/);
