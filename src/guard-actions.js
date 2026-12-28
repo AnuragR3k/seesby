@@ -54,16 +54,27 @@ function resolve(word, { cwd, home }) {
 }
 const slashes = (p) => p.replace(/\\/g, '/');
 
-/** Where a link leads. The file may not exist yet, so then its folder is followed. */
-function real(p, seen = new Map()) {
+const DISK_MS = 1000; // for all paths of one command; the hook has 30 seconds
+
+/**
+ * Where a link leads. The file may not exist yet, so then its folder is followed.
+ * disk: { spent, skipped }. When the time is used up, paths are no longer followed.
+ */
+function real(p, seen = new Map(), disk = { spent: 0 }) {
   // The disk is asked once for each path in a command: that is slow on Windows.
   const follow = (at) => {
     if (!seen.has(at)) {
+      if (disk.spent >= DISK_MS) {
+        disk.skipped = true;
+        return null;
+      }
+      const start = performance.now();
       try {
         seen.set(at, fs.realpathSync.native(at));
       } catch {
         seen.set(at, null); // not there
       }
+      disk.spent += performance.now() - start;
     }
     return seen.get(at);
   };
@@ -98,7 +109,7 @@ function keyGlobs(word, place) {
 function names(word, place) {
   if (word.length > 4096 || word.includes('\0')) return [word];
   const p = resolve(word, place);
-  return [...new Set([word, p, real(p, place.seen)].map(slashes))];
+  return [...new Set([word, p, real(p, place.seen, place.disk)].map(slashes))];
 }
 
 /** What a file is, if it matters: { kind: 'key' | 'env' | 'own' | 'settings' | 'starts' | 'company', what }. */
@@ -544,7 +555,7 @@ function judgeFiles({ name, args }, cmd, place) {
 /** Judge a shell command. place: { cwd, home, protect: tests of file names, message }. */
 export function judgeCommand(text, place, depth = 0) {
   const out = [];
-  place = { seen: new Map(), ...place };
+  place = { seen: new Map(), disk: { spent: 0, skipped: false }, ...place };
   if (text.length > MAX_COMMAND) return ask('this command is too long to check.');
   const run = commands(text);
   if (depth === 0) out.push(judgeKeys(text, run, place));
@@ -599,6 +610,7 @@ export function judgeCommand(text, place, depth = 0) {
       if (to && path.isAbsolute(here.cwd)) place.went?.add(here.cwd);
     }
   }
+  if (depth === 0 && place.disk.skipped) out.push(ask('this names more files than could be checked in time, and one may be a link to a key.'));
   // Git is only started when nothing else stops this.
   if (steps.some((s) => s.verb === 'commit') && worst(out)?.decision !== 'deny') out.unshift(judgeCommit(steps));
   return worst(out);

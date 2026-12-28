@@ -473,6 +473,25 @@ test('odd and very long commands get an answer quickly', () => {
   assert.equal(says(`${'x'.repeat(100_001)}`), 'ask');
 });
 
+test('a slow disk does not hold the guard up, and what was not checked is asked about', () => {
+  const files = Array.from({ length: 12_000 }, (_, i) => `c${i}`).join(' ');
+  const native = fs.realpathSync.native;
+  // As for /home on a Mac, where each path takes about 50 ms.
+  fs.realpathSync.native = (p) => {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    return p;
+  };
+  try {
+    const start = Date.now();
+    assert.equal(says('cat a.js b.js'), 'ok');
+    assert.equal(says(`cat ${files}`), 'ask');
+    assert.equal(says(`bash -c "cat ${files}"`), 'ask');
+    assert.ok(Date.now() - start < 10_000, `${Date.now() - start} ms`);
+  } finally {
+    fs.realpathSync.native = native;
+  }
+});
+
 test('the log keeps what was stopped, without passwords', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'seesby-log-'));
   assert.match(stopsText(readStops(home)), /not stopped anything/);
