@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
 - `seesby guard` stops commands that ask a cloud computer for its keys (AWS, Google Cloud, Azure,
   Oracle, Alibaba), also when the address is written as a number, and has you decide about other

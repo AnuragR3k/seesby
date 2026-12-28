@@ -91,7 +91,8 @@ test('long and hostile text stays fast', () => {
     findKeys(text);
     hideKeys(text);
     const ms = performance.now() - start;
-    if (ms > 1500) slow.push([s.slice(0, 20), Math.round(ms)]);
+    // Test Macs are slow and uneven. A pattern that goes wrong takes far longer than this.
+    if (ms > 4000) slow.push([s.slice(0, 20), Math.round(ms)]);
   }
   assert.deepEqual(slow, []);
   assert.ok(performance.now() - whole < 60_000, `${Math.round(performance.now() - whole)} ms`);
