@@ -11,8 +11,10 @@
 - `seesby guard` also stops keys read in roundabout ways: what `find` or `ls` lists and hands to
   a loop, a variable or another program, key names that `echo` hands on, a folder name written as a pattern in your home folder,
   and `find` in a folder with keys.
-- `seesby guard` spends at most about a second on following links in one command, and has you decide
+- `seesby guard` spends at most about three seconds on following links in one command, and has you decide
   when a command names more files than that. Thousands of files on a slow disk took minutes.
+- On Windows, `seesby guard` no longer connects to the computer named in a web address or a network
+  path only to check a command. It took `//host/...` for a file on a share, which could take 40 seconds.
 - New warnings for MCP servers written in Python or JavaScript: SL044, a tool that runs any
   command, and SL045, a server that runs commands for anyone on the network. They read the code,
   so they find the plain cases only.

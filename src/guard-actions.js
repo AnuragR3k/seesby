@@ -54,16 +54,31 @@ function resolve(word, { cwd, home }) {
 }
 const slashes = (p) => p.replace(/\\/g, '/');
 
-const DISK_MS = 1000; // for all paths of one command; the hook has 30 seconds
+const DISK_MS = 3000; // for all paths of one command; the hook has 30 seconds
+
+/** The computer that a Windows path such as \\server\share is on, or null for a path on this one. */
+const server = (p) => slashes(p).match(/^\/\/(?:[?.]\/UNC\/)?(?![?.]\/)([^/]+)/i)?.[1].toLowerCase() ?? null;
+/**
+ * Looking at such a path connects to that computer, and "//host/x" is also part of every web address.
+ * So only the one this project or the home folder is on is asked.
+ */
+const elsewhere = (p, place) => process.platform === 'win32' && server(p) !== null && ![place.top ?? place.cwd, place.home].some((d) => server(d) === server(p));
 
 /**
  * Where a link leads. The file may not exist yet, so then its folder is followed.
- * disk: { spent, skipped }. When the time is used up, paths are no longer followed.
+ * disk: { spent, skipped, missing }. When the time is used up, paths are no longer followed.
  */
-function real(p, seen = new Map(), disk = { spent: 0 }) {
+function real(p, seen = new Map(), disk = { spent: 0, missing: new Set() }) {
+  const { missing } = disk;
   // The disk is asked once for each path in a command: that is slow on Windows.
   const follow = (at) => {
     if (!seen.has(at)) {
+      // Nothing is in a folder that is not there.
+      if (missing.has(path.dirname(at))) {
+        missing.add(at);
+        seen.set(at, null);
+        return null;
+      }
       if (disk.spent >= DISK_MS) {
         disk.skipped = true;
         return null;
@@ -71,8 +86,9 @@ function real(p, seen = new Map(), disk = { spent: 0 }) {
       const start = performance.now();
       try {
         seen.set(at, fs.realpathSync.native(at));
-      } catch {
-        seen.set(at, null); // not there
+      } catch (e) {
+        seen.set(at, null);
+        if (e.code === 'ENOENT') missing.add(at); // others may still have files that can be opened
       }
       disk.spent += performance.now() - start;
     }
@@ -109,7 +125,7 @@ function keyGlobs(word, place) {
 function names(word, place) {
   if (word.length > 4096 || word.includes('\0')) return [word];
   const p = resolve(word, place);
-  return [...new Set([word, p, real(p, place.seen, place.disk)].map(slashes))];
+  return [...new Set([word, p, elsewhere(p, place) ? p : real(p, place.seen, place.disk)].map(slashes))];
 }
 
 /** What a file is, if it matters: { kind: 'key' | 'env' | 'own' | 'settings' | 'starts' | 'company', what }. */
@@ -555,7 +571,7 @@ function judgeFiles({ name, args }, cmd, place) {
 /** Judge a shell command. place: { cwd, home, protect: tests of file names, message }. */
 export function judgeCommand(text, place, depth = 0) {
   const out = [];
-  place = { seen: new Map(), disk: { spent: 0, skipped: false }, ...place };
+  place = { seen: new Map(), top: place.cwd, disk: { spent: 0, skipped: false, missing: new Set() }, ...place };
   if (text.length > MAX_COMMAND) return ask('this command is too long to check.');
   const run = commands(text);
   if (depth === 0) out.push(judgeKeys(text, run, place));
