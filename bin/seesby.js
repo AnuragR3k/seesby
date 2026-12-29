@@ -30,7 +30,7 @@ import { noteCall, readRecord, recordJson, recordText } from '../src/record.js';
 import { forget, noteRan, yesText } from '../src/guard-yes.js';
 import { foldersOf, noteFolders } from '../src/guard-folders.js';
 import { noteStop, readStops, stopsText } from '../src/guard-log.js';
-import { VERSION, cleanName, shortName, tilde } from '../src/util.js';
+import { VERSION, cleanName, isDir, shortName, tilde } from '../src/util.js';
 import { SEVERITIES, RULES } from '../src/rules.js';
 
 // How to run this again: npx leaves no "seesby" command behind.
@@ -157,6 +157,12 @@ function parseArgs(argv) {
   const o = { cmd: null, names: [], projects: [], agents: [], relay: [], min: 'low' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    // Without its value, "--fail-on $LEVEL" in a build would let everything through.
+    const next = () => {
+      const v = argv[++i];
+      if (!v || v.startsWith('-')) throw new Error(`${a} needs a value`);
+      return v;
+    };
     // "vet npx -y some-mcp --port 1": all of it is the command to check.
     if (o.cmd === 'vet' && o.names.length && !/\s/.test(o.names[0]) && /^(npx|bunx|pnpx|npm|pnpm|yarn|bun|uvx|uv|pipx)$/.test(o.names[0])) o.names.push(a);
     else if (a === '-h' || a === '--help') o.help = true;
@@ -168,12 +174,16 @@ function parseArgs(argv) {
     else if (a === '--sarif') o.sarif = true;
     else if (a === '-v' || a === '--verbose') o.verbose = true;
     else if (a === '--all') o.min = 'info';
-    else if (a === '--min') o.min = argv[++i];
-    else if (a === '--project') o.projects.push(argv[++i]);
+    else if (a === '--min') o.min = next();
+    else if (a === '--project') {
+      const dir = next();
+      if (!isDir(dir)) throw new Error(`--project: ${cleanName(dir, 400)} is not a folder`);
+      o.projects.push(dir);
+    }
     else if (a === '--only-cwd') o.onlyCwd = true;
     else if (a === '--no-save') o.noSave = true;
-    else if (a === '--fail-on') o.failOn = argv[++i];
-    else if (a === '--base') o.base = argv[++i];
+    else if (a === '--fail-on') o.failOn = next();
+    else if (a === '--base') o.base = next();
     else if (['--for', '--by', '--out', '--name'].includes(a)) {
       o[a.slice(2)] = argv[++i];
       if (!o[a.slice(2)]) throw new Error(`${a} needs a value`);

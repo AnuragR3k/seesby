@@ -39,6 +39,14 @@ export function readStops(home, max = 50) {
   }).slice(-max).reverse();
 }
 
+/** The time on this computer's own clock, as "seesby activity" shows it. */
+const local = (at) => {
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return at.slice(0, 16);
+  const two = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+};
+
 export const stopsText = (list) => (list.length
-  ? list.map((e) => `${cleanName(e.at.slice(0, 16).replace('T', ' '))}  ${e.decision === 'deny' ? 'Stopped' : 'Asked  '}  ${cleanName(e.tool ?? '', 100)}  ${cleanName(e.what ?? '', 300)}\n    ${cleanName(e.reason.replace(/^Seesby: /, '').replace(/ If the user wants this, .*$/, ''), 400)}`).join('\n')
+  ? list.map((e) => `${cleanName(local(e.at))}  ${e.decision === 'deny' ? 'Stopped' : 'Asked  '}  ${cleanName(e.tool ?? '', 100)}  ${cleanName(e.what ?? '', 300)}\n    ${cleanName(e.reason.replace(/^Seesby: /, '').replace(/ If the user wants this, .*$/, ''), 400)}`).join('\n')
   : 'The guard has not stopped anything yet.');

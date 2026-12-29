@@ -98,7 +98,7 @@ download into a shell still triggers a high finding. Unpinned MCP references
 Your policy can override either level.
 
 For registry packages, when nothing serious is found it shows the command that runs exactly the version it checked. It exits 2 on a
-high or critical problem, so a script can stop there. `--json` works too.
+high or critical problem, and when osv.dev could not be asked, so a script can stop there. `--json` works too.
 
 It sends the name to npm, PyPI or GitHub, and package names to osv.dev, and nothing else.
 It does not check the other packages that a package needs, and it cannot look inside a
@@ -155,7 +155,7 @@ before they run a tool, a command or open a file:
 | Stopped | A real key in a commit, a commit message, a pull request or a gist |
 | You are asked | A real key in a command, or written into a file that is not a `.env` file |
 | You are asked | Reading a `.env` file, and running a script straight from the internet |
-| You are asked | Packing your home folder or a folder with keys with `tar`, `zip` or `7z`, and sending all your variables to someone else |
+| You are asked | Packing your home folder or a folder with keys with `tar`, `zip` or `7z`, copying your home folder, sending either away with `scp` or `rsync`, and sending all your variables to someone else |
 | You are asked | Changing an agent's own settings, or files that start by themselves such as `.bashrc` |
 | You are asked | What cannot be taken back in Git: a forced push to a main branch, `git reset --hard`, `git clean -f`, deleting a repository |
 | You are asked | Publishing a package, and deleting servers, clusters, cloud storage, databases or container data |
@@ -687,6 +687,14 @@ Each rule maps to the OWASP Top 10 for Agentic Applications.
 
 ## Remove it
 
-Delete `~/.seesby`, backups included. Seesby writes nothing else, apart from a file you
-ask for with `report` and the settings you repair with `fix --write`. If you used it
+Take the guard out first. An agent that still asks a guard that is gone blocks every tool:
+
+```bash
+seesby guard off --write
+npm uninstall -g seesby
+```
+
+Then delete `~/.seesby`, backups included. What else Seesby wrote is only what you asked for: a
+file from `report`, a server or list from `catalog --write`, and the settings you changed with
+`setup --write` or `fix --write`, which stay. If you used it
 when it was called Strayload, delete `~/.strayload` too.
