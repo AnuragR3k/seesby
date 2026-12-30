@@ -264,7 +264,7 @@ function values(text, vars) {
   const [, plain, name = plain, how, other] = text.match(/^\$(?:(\w+)|\{(\w+)(?::?([-?])([^}]*))?\})$/);
   return Object.hasOwn(vars, name) ? vars[name] : how === '-' && name !== 'HOME' ? [other] : null;
 }
-const fillAll = (cmd, vars) => ({ ...cmd, words: cmd.words.flatMap((w) => filled(w, vars)), to: cmd.to.flatMap((w) => filled(w, vars)), from: cmd.from.flatMap((w) => filled(w, vars)) });
+const fillAll = (cmd, vars) => (![cmd.words, cmd.to, cmd.from].some((l) => l.some((w) => /[${]/.test(w))) ? cmd : { ...cmd, words: cmd.words.flatMap((w) => filled(w, vars)), to: cmd.to.flatMap((w) => filled(w, vars)), from: cmd.from.flatMap((w) => filled(w, vars)) });
 
 // ---------- commands ----------
 
@@ -341,8 +341,7 @@ function listsWhole({ name, args }, place) {
 }
 
 /** Such a list handed to rm: find ~ | xargs rm, or rm $(ls ~). */
-function judgeListed(program, cmd, place) {
-  if (listsWhole(program, place) === null) return null;
+function judgeListed(cmd) {
   for (let c = cmd.next, n = 0; c && n < 20; c = c.next, n++) {
     const p = started(c);
     if (/^(rm|shred|unlink)$/.test(p?.name)) return deny('this deletes your home folder, a whole disk or a system folder.');
@@ -371,10 +370,10 @@ function runsText(cmd, vars = null) {
 }
 
 /** Text that is decoded in a $(...) and run: eval "$(echo ... | base64 -d)". hidden: variables that got such text. */
-function judgeHidden(cmd, hidden) {
+function judgeHidden(cmd, first, hidden) {
   const stop = deny('this runs a command that was hidden with base64.');
   if (hidden.size && runsText(cmd, hidden)) return stop;
-  if (!decodes(started(cmd))) return null;
+  if (!decodes(first)) return null;
   for (let from = cmd, n = 0; from.next && n < 20; from = from.next, n++) {
     const to = from.next;
     if (to === from.inside) {
@@ -763,10 +762,11 @@ export function judgeCommand(text, place, depth = 0) {
       if (list.length) known[cmd.words[1]] = list;
       else delete known[cmd.words[1]];
     }
-    const whole = found[0] && listsWhole(found[0], here);
+    const whole = first && raw.next ? listsWhole(first, here) : null;
+    if (whole) out.push(judgeListed(cmd));
     const reader = whole && raw.next !== raw.inside ? raw.next.words : [];
     if (reader.includes('read')) for (const w of reader.slice(reader.indexOf('read') + 1)) if (/^[A-Za-z_]\w*$/.test(w)) known[w] = [`${whole.replace(/[\\/]+$/, '')}/*`];
-    out.push(judgeHidden(cmd, hidden), ...(first ? [judgeListed(first, cmd, here), judgeCopying(first, here)] : []));
+    out.push(judgeHidden(cmd, first, hidden), first ? judgeCopying(first, here) : null);
     const step = first?.name === 'git' && gitStep(first.args, here.cwd);
     if (step) steps.push(step);
     out.push(...found.map((p) => judgeProgram(p, cmd, here)), ...found.map((p) => judgeDanger(p, cmd, here)), ...found.map((p) => said(cloudKeys(p, cmd, vars))));
