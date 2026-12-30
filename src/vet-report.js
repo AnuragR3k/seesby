@@ -4,11 +4,14 @@ import { findingLines, groupByRule, plural } from './report.js';
 import { ago } from './vet.js';
 
 const isBad = (failOn) => (f) => SEVERITIES.indexOf(f.severity) <= SEVERITIES.indexOf(failOn);
-export const vetBlocks = (r, failOn = 'high') => failOn !== 'never' && r.findings.some(isBad(failOn));
+/** osv.dev gave no answer, so nobody knows whether this is a known bad package. */
+const notAsked = (r) => r.findings.some((f) => f.rule === 'SL083');
+export const vetBlocks = (r, failOn = 'high') => failOn !== 'never' && (notAsked(r) || r.findings.some(isBad(failOn)));
 
 export function vetVerdict(r) {
   if (r.findings.some((f) => f.rule === 'SL080')) return 'Do not install this.';
   if (r.findings.some(isBad('high'))) return 'Do not install this until you know why the problems below are there.';
+  if (notAsked(r)) return 'Not fully checked: osv.dev, the list of known bad packages, could not be asked. Try again before you install this.';
   if (r.findings.some(isBad('medium'))) return 'Read the points below before you install this.';
   if (r.cut) return 'Partial check. Some files or folders were skipped.';
   if (['folder', 'GitHub'].includes(r.from) && !r.items.length && !r.about.codeRead) return 'Insufficient coverage. No recognized agent files or package code found.';
@@ -43,7 +46,7 @@ export function vetText(r, { color = false, minSeverity = 'low', width = 100, no
   out.push('');
   if (lines.length) out.push(...lines);
   if (hidden) out.push(`${hidden} below "${minSeverity}" not shown. Add --all to see ${hidden === 1 ? 'it' : 'them'}.`, '');
-  if (r.run && !r.cut && !r.findings.some(isBad('high'))) out.push('To run exactly the version that was checked, and not a later one:', `  ${r.run}`);
+  if (r.run && !r.cut && !notAsked(r) && !r.findings.some(isBad('high'))) out.push('To run exactly the version that was checked, and not a later one:', `  ${r.run}`);
   while (out.at(-1) === '') out.pop();
   return out.join('\n');
 }

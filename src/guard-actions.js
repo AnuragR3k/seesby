@@ -227,6 +227,45 @@ function judgeCommit(steps) {
   return leak(`this commits ${keyList(found.keys)}, in ${files}. A key stays in the history of Git, also when it is deleted later.`);
 }
 
+// ---------- what the shell fills in ----------
+
+const MAX_WORDS = 64; // that one word may turn into
+const MAX_LENGTH = 4096; // no path is longer
+
+/** "a{b,c}" as the shell writes it out: ab, ac. Text with spaces or quotes, such as JSON, is left alone. */
+function braces(word) {
+  if (!word.includes('{') || word.length > MAX_LENGTH || /[\s'"]/.test(word)) return [word];
+  let out = [word];
+  for (let n = 0; n < 6; n++) {
+    let more = false;
+    out = out.flatMap((w) => {
+      const m = w.match(/(?<!\$)\{([^{}]*,[^{}]*)\}/);
+      if (!m || w.length > MAX_LENGTH || /^[\d,]*$/.test(m[1])) return [w]; // {2,5} is part of a pattern to look for
+      more = true;
+      return m[1].split(',', MAX_WORDS).map((x) => w.slice(0, m.index) + x + w.slice(m.index + m[0].length));
+    }).slice(0, MAX_WORDS);
+    if (!more) break;
+  }
+  return out;
+}
+
+/** A word with the variables this command has set filled in. One in a loop has several values. */
+function filled(word, vars) {
+  let out = [word];
+  for (let n = 0; n < 5 && out[0].length <= MAX_LENGTH; n++) {
+    const m = out[0].match(/\$(?:(\w+)|\{(\w+)(?::?([-?])([^}]*))?\})/g)?.find((v) => values(v, vars));
+    if (!m) break;
+    out = out.flatMap((w) => values(m, vars).map((v) => w.replace(m, () => v))).slice(0, MAX_WORDS);
+  }
+  // A variable with nothing in it names no file.
+  return out.flatMap(braces).slice(0, MAX_WORDS).filter((w) => w || !word);
+}
+function values(text, vars) {
+  const [, plain, name = plain, how, other] = text.match(/^\$(?:(\w+)|\{(\w+)(?::?([-?])([^}]*))?\})$/);
+  return Object.hasOwn(vars, name) ? vars[name] : how === '-' && name !== 'HOME' ? [other] : null;
+}
+const fillAll = (cmd, vars) => ({ ...cmd, words: cmd.words.flatMap((w) => filled(w, vars)), to: cmd.to.flatMap((w) => filled(w, vars)), from: cmd.from.flatMap((w) => filled(w, vars)) });
+
 // ---------- commands ----------
 
 const SSH = /^(ssh|ssh-add|ssh-keygen|ssh-copy-id|ssh-keyscan|mosh|autossh|chmod|chown)$/; // these need the key, and do not show it
@@ -281,6 +320,71 @@ function judgeProgram({ name, args }, cmd, place) {
   if (name === 'security' && /^(find-(generic|internet)-password|dump-keychain|export)$/.test(args[0])) return deny('this shows saved passwords.');
   if (name === 'gpg' && args.some((a) => /^--export-secret/.test(a))) return deny('this shows a private key.');
   if (/^(claude|codex|gemini)$/.test(name) && args.some((a) => /^--(dangerously-|allow-dangerously-|yolo)/.test(a))) return ask('this starts an agent that never asks before it acts.');
+  return null;
+}
+
+// Programs in a pipe that hand on every line they get.
+const HANDS_ON = /^(cat|sort|uniq|tac|tee|tr)$/;
+const FILTERS = /^-(i?name|i?path|i?wholename|i?regex|[mac](time|min)|size|empty|newer.*)$/;
+
+/** The whole home or system folder whose files a command lists, or null. A search for some of them is not one. */
+function listsWhole({ name, args }, place) {
+  const from = args.filter((a) => !a.startsWith('-'));
+  if (name === 'find') {
+    if (args.some((a) => FILTERS.test(a))) return null;
+    const end = args.findIndex((a) => /^[(!]|^-(?!([HLP]|O\d)$)/.test(a));
+    const at = args.slice(0, end === -1 ? undefined : end).filter((a) => !a.startsWith('-'));
+    return (at.length ? at : ['.']).find((a) => isWhole(a, place)) ?? null;
+  }
+  if (name === 'ls') return (from.length ? from : ['.']).find((a) => isWhole(a, place)) ?? null;
+  return /^(echo|printf)$/.test(name) ? from.find((a) => isWhole(a, place)) ?? null : null;
+}
+
+/** Such a list handed to rm: find ~ | xargs rm, or rm $(ls ~). */
+function judgeListed(program, cmd, place) {
+  if (listsWhole(program, place) === null) return null;
+  for (let c = cmd.next, n = 0; c && n < 20; c = c.next, n++) {
+    const p = started(c);
+    if (/^(rm|shred|unlink)$/.test(p?.name)) return deny('this deletes your home folder, a whole disk or a system folder.');
+    if (!HANDS_ON.test(p?.name)) return null;
+  }
+  return null;
+}
+
+// ---------- commands hidden with base64 ----------
+
+/** Whether a program turns base64 or the like back into text. */
+const decodes = (p) => !!p && ((/^base(64|32)$/.test(p.name) && p.args.some((a) => /^(-[iD]*[dD][iD]*|--decode)$/.test(a)))
+  || (p.name === 'openssl' && /^(enc|base64)$/.test(p.args[0]) && p.args.includes('-d') && p.args.some((a) => /^-?(base64|a)$/.test(a)))
+  || (p.name === 'xxd' && p.args.some((a) => /^-[a-z]*r/.test(a))));
+
+/** Whether a command runs the text that a $(...), or a variable named in vars, puts in it. */
+function runsText(cmd, vars = null) {
+  const text = (w = '') => (vars ? vars.has(w.match(/^\$\{?(\w+)\}?/)?.[1]) : w.startsWith('$()'));
+  if (text(cmd.words[0])) return true;
+  return programs(cmd).slice(0, 1).some(({ name, args }) => {
+    if (/^(eval|source|\.)$/.test(name)) return text(args[0]);
+    if (!/^((ba|z|da|k|fi)?sh|python[\d.]*|node|perl|ruby)$/.test(name)) return false;
+    const at = args.findIndex((a) => /^(-[a-z]*[ce]|--eval|--command)$/.test(a));
+    return text(at === -1 ? args.find((a) => !a.startsWith('-')) : args[at + 1]); // bash <<< "$(...)" too
+  });
+}
+
+/** Text that is decoded in a $(...) and run: eval "$(echo ... | base64 -d)". hidden: variables that got such text. */
+function judgeHidden(cmd, hidden) {
+  const stop = deny('this runs a command that was hidden with base64.');
+  if (hidden.size && runsText(cmd, hidden)) return stop;
+  if (!decodes(started(cmd))) return null;
+  for (let from = cmd, n = 0; from.next && n < 20; from = from.next, n++) {
+    const to = from.next;
+    if (to === from.inside) {
+      for (const w of to.words) if (/^[A-Za-z_]\w*=\$\(\)/.test(w)) hidden.add(w.slice(0, w.indexOf('=')));
+      return runsText(to) ? stop : null;
+    }
+    const name = started(to)?.name;
+    if (STDIN_CODE.test(name) && !started(to).args.some((a) => !a.startsWith('-'))) return stop;
+    if (!SIFTS.test(name) && !/^(gunzip|zcat|gzip|xz|bunzip2|base64|base32)$/.test(name)) return null;
+  }
   return null;
 }
 
@@ -495,6 +599,41 @@ function zipMembers(name, args, place) {
   return args.slice(0, end === -1 ? undefined : end).filter((a, i, all) => !/^-./.test(a) && !/^-[a-zA-Z\d]*[bntPO]$/.test(all[i - 1] ?? '')).slice(1).map((word) => ({ word, cwd: place.cwd }));
 }
 
+// Options with a value, which is not a file to copy.
+const COPY_TAKES = {
+  cp: /^(-[St]|--(suffix|target-directory))$/,
+  scp: /^-[cDFiJloPSX]$/,
+  rsync: /^(-[eBTMf]|--(rsh|exclude|include|filter|files-from|exclude-from|include-from|rsync-path|password-file|log-file|temp-dir|backup-dir|suffix|bwlimit|max-size|min-size|port|timeout|chmod|chown|link-dest|compare-dest|copy-dest|partial-dir|out-format))$/,
+  aws: /^--(profile|region|endpoint-url|exclude|include|acl|storage-class|output)$/,
+  rclone: /^--(config|exclude|include|filter|transfers|checkers|bwlimit|log-file)$/,
+  gsutil: /^-[ohux]$/,
+};
+
+/** What a program copies with all that is in it: { from: words, away: whether it may leave this computer }, or null. */
+function copies(name, args) {
+  const deep = args.some((a) => /^(-[a-zA-Z]*[aArR][a-zA-Z]*|--(archive|recursive))$/.test(a));
+  const plain = args.filter((a, i) => !a.startsWith('-') && !COPY_TAKES[name]?.test(args[i - 1] ?? ''));
+  if (name === 'cp') return deep ? { from: args.some((a) => /^(-t|--target-directory(=.*)?)$/.test(a)) ? plain : plain.slice(0, -1), away: false } : null;
+  if (name === 'scp' || name === 'rsync') return deep ? { from: plain.slice(0, -1), away: true } : null;
+  if (name === 'aws' && plain[0] === 's3' && (plain[1] === 'sync' || (plain[1] === 'cp' && deep))) return { from: plain.slice(2, 3), away: true };
+  if (/^(rclone|gsutil)$/.test(name) && /^(copy|sync|move|cp|rsync)$/.test(plain[0])) return { from: plain.slice(1, -1), away: true };
+  return null;
+}
+
+/** The same as packing: the keys go along. */
+function judgeCopying({ name, args }, place) {
+  const what = copies(name, args);
+  if (!what) return null;
+  const home = slashes(place.home).replace(/\/+$/, '');
+  for (const word of what.from) {
+    if (!word || /^[^/\\]{2,}:/.test(word)) continue; // on another computer
+    const p = folder(word.replace(/([\\/])\.$/, '$1'), place);
+    if (hasHome(p, place)) return ask('this copies your whole home folder, with the keys and passwords in it. An ordinary backup looks the same. Allow it only if you want that.');
+    if (what.away && KEY_PLACES.some((k) => `${home}/${k}/`.startsWith(`${p}/`))) return ask('this sends a folder that holds keys or passwords. An ordinary backup looks the same. Allow it only if you want that.');
+  }
+  return null;
+}
+
 /** Packing the home folder or a folder with keys. A backup looks the same, so a person decides. */
 function judgePacking({ name, args }, place) {
   const members = /^(bsd|g)?tar$/.test(name) ? tarMembers(args, place) : /^(zip|7z[azr]?)$/.test(name) ? zipMembers(name, args, place) : null;
@@ -573,7 +712,8 @@ export function judgeCommand(text, place, depth = 0) {
   const out = [];
   place = { seen: new Map(), top: place.cwd, disk: { spent: 0, skipped: false, missing: new Set() }, ...place };
   if (text.length > MAX_COMMAND) return ask('this command is too long to check.');
-  const run = commands(text);
+  // "${HOME:?not set}" is the home folder, and may have spaces in it.
+  const run = commands(text.replace(/\$\{HOME:?\?[^}]*\}/g, () => '${HOME}'));
   if (depth === 0) out.push(judgeKeys(text, run, place));
   const steps = []; // what Git adds before it commits
   const fetches = (c) => programs(c).some((p) => /^(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)$/.test(p.name));
@@ -600,18 +740,33 @@ export function judgeCommand(text, place, depth = 0) {
   if (BOMB.test(text) && run.some((c) => c.words[0] === text.match(BOMB)[1])) out.push(deny('this freezes the computer.'));
   let here = place;
   let key = null; // a key file read earlier in the pipe
-  const vars = {}; // what this command set variables to
-  for (const cmd of run) {
+  const vars = Object.create(null); // what this command set variables to
+  const known = Object.create(null); // the same, each with all values it may have, for the words after it
+  const hidden = new Set(); // variables with text that was hidden
+  for (const raw of run) {
+    const cmd = fillAll(raw, known);
     const found = programs(cmd);
     if (!cmd.pipe) key = null;
-    if (/^base(64|32)$/.test(found[0]?.name) && found[0].args.some((a) => /^(-d|-D|--decode)$/.test(a))) key = 'decoded';
+    if (decodes(found[0])) key = 'decoded';
     else if (key === 'decoded' && cmd.pipe && /^((ba|z|da|k|fi)?sh|python[\d.]*|node|perl|ruby)$/.test(found[0]?.name)) out.push(deny('this runs a command that was hidden with base64.'));
     for (const w of cmd.words.filter((x) => /^[A-Za-z_]\w*=/.test(x))) {
       const v = w.slice(w.indexOf('=') + 1);
       vars[w.slice(0, w.indexOf('='))] = v;
+      if (v.includes('$()')) delete known[w.slice(0, w.indexOf('='))];
+      else known[w.slice(0, w.indexOf('='))] = [v];
       if (!/^ssh\s/.test(v) && !NAMES_KEY.test(w) && fileKind(v, here)?.kind === 'key' && /[\\/]/.test(v)) out.push(openFile(v, false, here));
     }
     const [first] = found;
+    // for f in ~/*; do ... and find ~ | while read f; do ...
+    if (cmd.words[0] === 'for' && cmd.words[2] === 'in') {
+      const list = cmd.words.slice(3, 3 + MAX_WORDS).filter((w) => !w.includes('$()'));
+      if (list.length) known[cmd.words[1]] = list;
+      else delete known[cmd.words[1]];
+    }
+    const whole = found[0] && listsWhole(found[0], here);
+    const reader = whole && raw.next !== raw.inside ? raw.next.words : [];
+    if (reader.includes('read')) for (const w of reader.slice(reader.indexOf('read') + 1)) if (/^[A-Za-z_]\w*$/.test(w)) known[w] = [`${whole.replace(/[\\/]+$/, '')}/*`];
+    out.push(judgeHidden(cmd, hidden), ...(first ? [judgeListed(first, cmd, here), judgeCopying(first, here)] : []));
     const step = first?.name === 'git' && gitStep(first.args, here.cwd);
     if (step) steps.push(step);
     out.push(...found.map((p) => judgeProgram(p, cmd, here)), ...found.map((p) => judgeDanger(p, cmd, here)), ...found.map((p) => said(cloudKeys(p, cmd, vars))));

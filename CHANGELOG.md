@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+- `seesby guard` fills in variables, loops and `{a,b}` as the shell does, so it also stops
+  `D=$HOME; rm -rf "$D"`, `rm -rf "${HOME:?}"` and `rm -rf ~/{*,.*}`. It stops your home folder
+  being listed and handed to `rm`, such as `find ~ | xargs rm -rf`.
+- `seesby guard` has you decide before your home folder is copied, or it or a folder with keys is
+  sent away with `scp`, `rsync` and the like. Before, only packing it did that.
+- `seesby guard` stops commands hidden with base64 in `eval "$(...)"`, `sh -c "$(...)"`,
+  `bash <<< "$(...)"` and variables, and those decoded with `openssl` or `xxd`.
+- `seesby vet` no longer says "No warning signs found" when osv.dev could not be asked. It says
+  so and exits 2, unless you give `--fail-on never`. In a scan this is now a medium warning (SL083).
+- A scan finds packages without a fixed version behind `cmd /c`, `bash -c`, `npm exec`, `pnpm dlx`,
+  `yarn dlx`, `bun x` and `uv tool run` (SL010), host folders given with `--mount` and containers with
+  all rights (SL014), and passwords in `DB_PASS`, `MYSQL_PWD` and database addresses (SL012).
+- A scan finds Claude Code allow rules such as `Bash(bash -c:*)`, `Bash(python3 -c:*)` and
+  `Bash(/bin/bash:*)` (SL006), and `PowerShell` (SL003).
+- `--fail-on`, `--min`, `--base` and `--project` without a value are an error. An empty `--fail-on`
+  let every problem through. `--project` with a folder that is not there is an error too.
+- Values after `--db-pass`, `DB_PASS=` and the like are hidden in all output.
+- `seesby guard log` shows your own time instead of UTC.
+- The guide says to run `guard off --write` before you remove Seesby.
+
 ## 0.12.0
 
 - `seesby guard` stops commands that ask a cloud computer for its keys (AWS, Google Cloud, Azure,

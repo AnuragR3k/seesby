@@ -1,6 +1,7 @@
 // Risk rules. Each rule has a stable ID, a severity, a plain-English fix and
 // the OWASP Top 10 for Agentic Applications (2026) item it maps to.
 // Findings never contain secret values: only where a secret was found.
+import { commandPackages } from './advisories.js';
 import { QUIET, findKeys, hideKeys, keyList } from './keys.js';
 import { PIPE_TO_SHELL, checkText, checkToolParts } from './text.js';
 import { checkServerCode } from './server-code.js';
@@ -54,7 +55,7 @@ export const RULES = {
   SL080: { severity: 'critical', owasp: 'ASI04', title: 'Agent runs a package known to be malicious' },
   SL081: { severity: 'high', owasp: 'ASI04', title: 'Agent runs a package with a serious known security hole' },
   SL082: { severity: 'medium', owasp: 'ASI04', title: 'Agent runs a package with a known security hole' },
-  SL083: { severity: 'info', owasp: 'ASI04', title: 'Package could not be looked up' },
+  SL083: { severity: 'medium', owasp: 'ASI04', title: 'Package could not be looked up' },
   SL084: { severity: 'medium', owasp: 'ASI04', title: 'Some versions of this package were malicious' },
   SL090: { severity: 'high', owasp: 'ASI04', title: 'MCP server is not on your company\'s list' },
   SL091: { severity: 'high', owasp: 'ASI04', title: 'MCP server is blocked by your company' },
@@ -287,9 +288,15 @@ function terminalReach(rule) {
 const anyCodeFinding = (s, rules) => finding('SL006', s, `Allow ${rules.length === 1 ? 'rule' : 'rules'} ${rules.slice(0, 6).map((r) => `"${r}"`).join(', ')}${rules.length > 6 ? ` and ${rules.length - 6} more` : ''}.`);
 
 // Programs that run or fetch whatever they are given, allowed with any arguments.
-const ANY_CODE = /^(sudo|su|env|xargs|eval|exec|(ba|z|da|fi)?sh|python[\d.]*|node|deno|bun|bunx|npx|uvx|pipx|perl|ruby|php|osascript|pwsh|powershell|curl|wget|nc|ncat|ssh|docker)$/;
-const withoutRunFlag = (c) => c.trim().replace(/\s+(-c|-lc|-e|--eval|-y|--yes)$/, '');
-const isAnyCodeRule = (rule) => ANY_CODE.test(rule.trim().match(/^Bash\(\s*([^\s:*]+)\s*(:\*|\*)\s*\)$/)?.[1] ?? '');
+const ANY_CODE = /^(sudo|su|env|xargs|eval|exec|(ba|z|da|fi)?sh|python[\d.]*|node|deno|bun|bunx|npx|uvx|pipx|perl|ruby|php|osascript|pwsh|powershell|curl|wget|nc|ncat|ssh|docker|cmd)$/;
+const withoutRunFlag = (c) => c.trim().replace(/\s+(-c|-[il]+c|-e|--eval|-y|--yes|-command|\/c)$/i, '');
+/** "Bash(python3 -c:*)", "Bash(/bin/bash *)": a program that runs anything, with any arguments. */
+function isAnyCodeRule(rule) {
+  const m = rule.trim().match(/^(?:Bash|PowerShell)\(\s*([^*]+?)\s*:?\*+\s*\)$/);
+  if (!m) return false;
+  const [program, ...rest] = withoutRunFlag(m[1]).replace(/^sudo\s+(?=\S)/, '').split(/\s+/);
+  return !rest.length && ANY_CODE.test(baseName(program));
+}
 
 // Settings that name code to load, whatever the value, and options that do.
 const LOADERS = /^(CLAUDE_ENV_FILE|CLAUDE_CODE_SHELL_PREFIX|BASH_ENV|ZDOTDIR|LD_PRELOAD|LD_AUDIT|DYLD_INSERT_LIBRARIES|GIT_PROXY_COMMAND|PYTHONSTARTUP)$/;
@@ -329,7 +336,7 @@ function checkEndpoint(s, name, value) {
 function isBroadShellRule(rule) {
   if (typeof rule !== 'string') return false;
   const r = rule.trim();
-  return r === '*' || r === 'Bash' || /^Bash\(\s*(\*|:\*|\*:\*)?\s*\)$/.test(r);
+  return r === '*' || r === 'Bash' || r === 'PowerShell' || /^(Bash|PowerShell)\(\s*(\*|:\*|\*:\*)?\s*\)$/.test(r);
 }
 
 // ---------- item rules ----------
@@ -337,7 +344,7 @@ function isBroadShellRule(rule) {
 const RUNNERS = {
   npx: 'npm', bunx: 'npm', 'pnpx': 'npm', uvx: 'pypi', pipx: 'pypi',
 };
-export const SECRET_KEY = /(token|secret|passw(or)?d|api[_-]?key|access[_-]?key|private[_-]?key|auth|credential|bearer|cookie|session)/i;
+export const SECRET_KEY = /((^|[_-])pass($|[_-])|[_-]pwd$|token|secret|passw(or)?d|api[_-]?key|access[_-]?key|private[_-]?key|auth|credential|bearer|cookie|session)/i;
 // Looser than the shapes in key-rules.js, for settings and for hiding.
 const SECRET_VALUE = [
   /\bsk-[A-Za-z0-9_-]{20,}/, // OpenAI / Anthropic style
@@ -360,7 +367,18 @@ function isReference(v) {
 }
 
 function looksLikeSecretValue(v) {
-  return SECRET_VALUE.some((re) => re.test(v)) || findKeys(v).length > 0;
+  return SECRET_VALUE.some((re) => re.test(v)) || findKeys(v).length > 0 || hasLogin(v);
+}
+
+// What stands for a password in an example, or is the well-known one of a test database.
+const NO_PASSWORD = /^(pass(word)?|passwd|secret|postgres|mysql|root|admin|user|test|testing|example|change_?me|your.*|x+|\*+)\d{0,4}$|[$<{%]/i;
+
+/** An address with a password in it. In settings a weak one counts too, but not on this computer itself. */
+function hasLogin(v) {
+  for (const [, password, host] of v.matchAll(/\w{1,30}:\/\/[^\s:/@'"]{0,128}:([^\s/@'"]{6,256})@([A-Za-z0-9.-]{1,253})/g)) {
+    if (!NO_PASSWORD.test(password) && !isLocalHost(host) && host.includes('.')) return true;
+  }
+  return false;
 }
 
 /** Keys written in the text of a skill, an instruction file or a script: [["GUIDE.md", text]]. */
@@ -400,11 +418,16 @@ export function checkItem(item) {
       if (pkg && !isPinned(pkg, RUNNERS[cmd])) {
         out.push(finding('SL010', item, `Runs "${cmd} ${pkg}" with no fixed version.`));
       }
+    } else if (cmd) {
+      // Behind another program: cmd /c npx, bash -c "npx ...", npm exec, pnpm dlx, uv tool run.
+      const loose = commandPackages([d.command, ...argv], d.env).filter((p) => !p.version);
+      if (loose.length) out.push(finding('SL010', item, `Runs ${[...new Set(loose.map((p) => `"${p.name}"`))].join(', ')} with no fixed version.`));
     }
     if (cmd === 'docker' || cmd === 'podman') {
       const joined = argv.join(' ');
-      if (/--privileged\b/.test(joined) || /(-v|--volume)[ =]\/:\//.test(joined) || /docker\.sock/.test(joined) || /--(pid|network)[ =]host\b/.test(joined)) {
-        out.push(finding('SL014', item, 'Container is started with privileged mode, the host root, the Docker socket or host networking.'));
+      if (/--privileged\b/.test(joined) || /(-v|--volume)[ =]\/:\//.test(joined) || /docker\.sock/.test(joined) || /--(pid|network)[ =]host\b/.test(joined)
+        || /--mount[ =]\S*\b(source|src)=\/(,|\s|$)/.test(joined) || /--cap-add[ =](CAP_)?(ALL|SYS_ADMIN)\b/i.test(joined)) {
+        out.push(finding('SL014', item, 'Container is started with privileged mode, administrator rights, the host root, the Docker socket or host networking.'));
       }
     }
     const full = [d.command ?? '', ...argv].join(' ');
@@ -433,7 +456,7 @@ export function checkItem(item) {
     if (d.command && looksLikeSecretValue(d.command)) out.push(finding('SL012', item, 'The command contains a secret-looking value.'));
     argv.forEach((a, i) => {
       if (looksLikeSecretValue(a)) out.push(finding('SL012', item, `Argument ${i + 1} looks like a secret.`));
-      else if (/^--?[\w-]*(token|key|secret|password)[\w-]*=(.{8,})$/i.test(a) && !isReference(a.split('=').slice(1).join('='))) {
+      else if (/^--?([\w-]*(token|key|secret|password)[\w-]*|([\w-]*-)?(pass|pwd))=(.{8,})$/i.test(a) && !isReference(a.split('=').slice(1).join('='))) {
         out.push(finding('SL012', item, `Argument "${a.split('=')[0]}" carries a literal secret.`));
       } else if (SECRET_FLAG.test(a) && argv[i + 1] && !argv[i + 1].startsWith('-') && !isReference(argv[i + 1]) && !looksLikeSecretValue(argv[i + 1])) {
         out.push(finding('SL012', item, `Argument "${a}" is followed by a literal secret.`));
@@ -523,7 +546,7 @@ function truncate(s, n) {
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
 }
 
-const SECRET_FLAG = /^--?([\w-]*(token|key|secret|passw(or)?d|auth|credential)[\w-]*|pat)$/i;
+const SECRET_FLAG = /^--?([\w-]*(token|key|secret|passw(or)?d|auth|credential)[\w-]*|([\w-]*-)?(pass|pwd)|pat)$/i;
 const LOGIN_FLAG = /^(-u|--user|--proxy-user)$/;
 const LOGIN = /^(?!\d+:\d+$)[^\s:\/]+:[^\s\/]+$/; // name:password, not the 1000:1000 of docker
 // Part of an address that only a machine would choose, such as the token of a webhook.
@@ -549,6 +572,9 @@ export function redact(s) {
   let out = hideKeys(s)
     // NAME=value and --name=value where the name looks secret
     .replace(/((?:token|secret|passw(?:or)?d|key|auth|credential|cookie|session)[\w-]{0,60}=)("[^"]*"|'[^']*'|[^\s&"']+)/gi, '$1[REDACTED]')
+    // DB_PASS=value, --db-pass value. Not "bypass=" or "--pass-through".
+    .replace(/((?:(?<![A-Za-z])pass|[_;-]pwd)=)("[^"]*"|'[^']*'|[^\s&;"']+)/gi, '$1[REDACTED]')
+    .replace(/((?:^|\s)--?(?:[\w-]{0,60}-)?(?:pass|pwd)\s{1,20})("[^"]*"|'[^']*'|[^\s-][^\s]*)/gi, '$1[REDACTED]')
     // --name value
     .replace(/(--?[\w-]{0,60}(?:token|secret|passw(?:or)?d|key|auth|credential)[\w-]{0,60}\s{1,20})("[^"]*"|'[^']*'|[^\s-][^\s]*)/gi, '$1[REDACTED]')
     // -H "X-Api-Key: value" and other headers
