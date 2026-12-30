@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.1
 
 - `seesby guard` fills in variables, loops and `{a,b}` as the shell does, so it also stops
   `D=$HOME; rm -rf "$D"`, `rm -rf "${HOME:?}"` and `rm -rf ~/{*,.*}`. It stops your home folder
