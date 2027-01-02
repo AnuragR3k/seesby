@@ -7,6 +7,10 @@
   and that mode only.
 - `seesby guard` failed with `EAGAIN` when the app was still writing what the tool was given or gave
   back. Before a tool this blocked it for no reason, mostly with a lot of text or a picture.
+- `seesby guard` cuts words as the shell does at `$IFS` and at spaces that come out of a variable, so
+  `rm${IFS}-rf${IFS}$HOME` and `C="rm -rf $HOME"; $C` no longer get past it. It asks about a part of
+  it, such as `${IFS:0:1}`.
+- `seesby guard` reads `$'\x72\x6d'` as `rm`, and no longer loses its place at `$'it\'s'`.
 
 ## 0.12.1
 

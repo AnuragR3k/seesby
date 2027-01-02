@@ -4,10 +4,55 @@
 const INTERPRETER = /^((ba|z|da|k|fi)?sh|python[\d.]*|node|perl|ruby|php|deno|bun|psql|osascript)$/i;
 const baseName = (w = '') => w.split(/[\\/]/).pop().replace(/\.(exe|cmd)$/i, '').toLowerCase();
 
+const ESCAPES = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' };
+/** The text of $'...', whose first letter is at i, with \x72 and the like written out: { text, end }. */
+function ansiC(text, i) {
+  let out = '';
+  let ended = false; // a zero byte ends the text, though not the quotes
+  for (; i < text.length && text[i] !== "'"; i++) {
+    let c = text[i];
+    if (c === '\\') {
+      const m = text.slice(i + 1, i + 12).match(/^(?:x\{([\dA-Fa-f]{1,8})\}|x([\dA-Fa-f]{1,2})|u([\dA-Fa-f]{1,4})|U([\dA-Fa-f]{1,8})|([0-7]{1,3})|c([^]))/);
+      const hex = m && (m[1] ?? m[2] ?? m[3] ?? m[4]);
+      if (m) {
+        const code = hex ? parseInt(hex, 16) : m[5] ? parseInt(m[5], 8) & 255 : m[6].toUpperCase().charCodeAt(0) & 31;
+        c = code <= 0x10ffff ? String.fromCodePoint(code) : '';
+        if (!code) ended = true;
+        i += m[0].length;
+      } else {
+        c = text[++i] ?? '';
+        c = ESCAPES[c] ?? (/["'?\\]/.test(c) ? c : `\\${c}`);
+      }
+    }
+    if (!ended) out += c;
+  }
+  return { text: out, end: i };
+}
+
+// $IFS is a space, a tab and a line end, so a shell cuts the word there: rm${IFS}-rf${IFS}dist
+// What $9 and the like add after it is nothing.
+const GAP = /(?:\$IFS(?!\w)|\$\{IFS(?:\}|(?=\W)))(?:\$[\d@*])*/y;
+/** The $IFS at i: { end, odd }, or null. odd: only a part of it, such as ${IFS:0:1}, which may also be nothing. */
+function gapAt(text, i) {
+  if (text[i] !== '$' || !text.startsWith('IFS', text[i + 1] === '{' ? i + 2 : i + 1)) return null;
+  GAP.lastIndex = i;
+  const m = GAP.exec(text);
+  if (!m) return null;
+  if (!m[0].startsWith('${') || m[0].includes('}')) return { end: GAP.lastIndex - 1, odd: false };
+  let end = i + 2;
+  for (let deep = 1; end < text.length; end++) {
+    if (text[end] === '{') deep++;
+    else if (text[end] === '}' && !--deep) break;
+  }
+  return { end, odd: true };
+}
+const ASSIGNS = /^[A-Za-z_]\w*\+?=/;
+
 /**
  * The simple commands in a text, those inside $(...), `...` and <(...) included:
  * [{ words, to: files it writes, from: files it reads, pipe: whether the one before feeds it,
- * docs: its here-documents, inside: the command that has this one in a $(...),
+ * open: words with a variable outside quotes, which a shell cuts at spaces once it is filled in,
+ * odd: whether it has a part of $IFS, docs: its here-documents, inside: the command that has this one in a $(...),
  * next: the command that gets what this one writes, by a pipe or as the one around it }].
  */
 export function commands(text, depth = 0) {
@@ -15,6 +60,8 @@ export function commands(text, depth = 0) {
   let cmd;
   let word = null;
   let into = null; // the redirect that the next word belongs to
+  let open = false; // whether the word has a variable outside quotes
+  let stuck = -1; // where a $IFS ended: a # right after it starts no comment
   let docs = []; // here-documents that start after this line
   const fresh = (pipe = false) => (cmd = { words: [], to: [], from: [], pipe });
   fresh();
@@ -22,8 +69,12 @@ export function commands(text, depth = 0) {
     if (word === null) return;
     if (into === 'doc') docs.push({ mark: word, cmd });
     else if (into) cmd[into].push(word);
-    else cmd.words.push(word);
+    else {
+      cmd.words.push(word);
+      if (open && !ASSIGNS.test(word)) (cmd.open ??= new Set()).add(word);
+    }
     into = word = null;
+    open = false;
   };
   const endCommand = (pipe) => {
     endWord();
@@ -47,6 +98,7 @@ export function commands(text, depth = 0) {
       const c = text[i];
       if (c === '\\' && quote !== "'") i++;
       else if (quote) quote = c === quote ? null : quote;
+      else if (c === '$' && text[i + 1] === "'") i = ansiC(text, i + 2).end;
       else if (c === '"' || c === "'") quote = c;
       else if (c === '(') open++;
       else if (c === ')' && !--open) return i;
@@ -72,15 +124,30 @@ export function commands(text, depth = 0) {
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     const end = nested(i);
+    const gap = into === 'doc' ? null : gapAt(text, i);
     if (end !== null) {
       word = `${word ?? ''}$()`;
       i = end;
+    } else if (gap) {
+      // X=$IFS keeps it as it is.
+      if (ASSIGNS.test(word ?? '') && cmd.words.every((w) => ASSIGNS.test(w))) word += ' ';
+      else endWord();
+      if (gap.odd) cmd.odd = true;
+      stuck = i = gap.end;
+    } else if (c === '$' && text[i + 1] === "'") {
+      const said = ansiC(text, i + 2);
+      word = (word ?? '') + said.text;
+      i = said.end;
+    } else if (c === '$' && text[i + 1] === '"') {
+      word ??= ''; // $"..." is "..." in another language
     } else if (c === '\\') {
-      if (text[i + 1] === '\n') i++;
-      else if (/[A-Za-z]:?$/.test(word ?? '') && /^[A-Za-z]:/.test(word ?? '')) word += c; // C:\Users
+      if (text[i + 1] === '\n') {
+        if (stuck === i - 1) stuck += 2;
+        i++;
+      } else if (/[A-Za-z]:?$/.test(word ?? '') && /^[A-Za-z]:/.test(word ?? '')) word += c; // C:\Users
       else word = (word ?? '') + (text[++i] ?? '');
-    } else if (c === "'" || (c === '$' && text[i + 1] === "'")) {
-      const from = text.indexOf("'", i) + 1;
+    } else if (c === "'") {
+      const from = i + 1;
       const to = text.indexOf("'", from);
       word = (word ?? '') + text.slice(from, to === -1 ? undefined : to);
       i = to === -1 ? text.length : to;
@@ -109,7 +176,7 @@ export function commands(text, depth = 0) {
         if (/[\d-]/.test(text[i + 1] ?? '')) i++; // 2>&1
         else into = 'to';
       } else into = mark === '<<<' ? null : mark.startsWith('<<') ? 'doc' : c === '<' ? 'from' : 'to';
-    } else if (c === '#' && word === null) {
+    } else if (c === '#' && word === null && stuck !== i - 1) {
       const to = text.indexOf('\n', i);
       i = (to === -1 ? text.length : to) - 1;
     } else if (c === '\n') {
@@ -139,7 +206,10 @@ export function commands(text, depth = 0) {
       endCommand(pipe || (/[({]/.test(c) && stillPiped()));
       if (/[&|]/.test(text[i + 1] ?? '')) i++;
     } else if (/\s/.test(c)) endWord();
-    else word = (word ?? '') + c;
+    else {
+      if (c === '$' && /[\w{]/.test(text[i + 1] ?? '')) open = true;
+      word = (word ?? '') + c;
+    }
   }
   endCommand(false);
   if (depth === 0) {
