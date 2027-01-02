@@ -1,5 +1,13 @@
 # Changelog
 
+## Not released yet
+
+- `seesby guard` asked about every call to a server it cannot check when Claude Code ran with full
+  access (`bypassPermissions`) or `dontAsk`. Now it asks once. Your yes counts for that session
+  and that mode only.
+- `seesby guard` failed with `EAGAIN` when the app was still writing what the tool was given or gave
+  back. Before a tool this blocked it for no reason, mostly with a lot of text or a picture.
+
 ## 0.12.1
 
 - `seesby guard` fills in variables, loops and `{a,b}` as the shell does, so it also stops

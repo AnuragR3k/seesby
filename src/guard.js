@@ -6,7 +6,7 @@ import { checkPolicy } from './policy.js';
 import { scan } from './scan.js';
 import { cleanName, shortName } from './util.js';
 import { GuardError, judgeAction } from './guard-actions.js';
-import { noteAsked, origin, saidYes } from './guard-yes.js';
+import { lasts, noteAsked, origin, saidYes } from './guard-yes.js';
 
 export { GuardError };
 const ACTIONS = ['Bash', 'PowerShell', 'Monitor', 'Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Grep'];
@@ -51,7 +51,7 @@ export function judge(input, { policy, projectDir, client = 'claude-code', pick,
     noteAsked(home, input);
     const what = cleanName(from.name || tool, 200);
     return { decision: 'ask', reason: from.source === 'claudeai'
-      ? `Seesby cannot look inside ${what}, a connector of your Claude account. If you allow it, Seesby will not ask about it again.`
+      ? `Seesby cannot look inside ${what}, a connector of your Claude account. If you allow it, Seesby will not ask ${lasts(input) ? 'about it again' : 'again in this session'}.`
       : `Seesby found no settings for the server ${what}, so it cannot check it. If you allow it, Seesby will not ask again in this session.` };
   };
   if (from.source === 'claudeai') return askOnce();

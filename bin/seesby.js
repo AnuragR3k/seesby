@@ -316,7 +316,14 @@ function runActivity(o) {
   return 0;
 }
 
-function runGuard(o) {
+/** All of stdin. Asking for process.stdin.isTTY makes a pipe non-blocking, and then fs.readFileSync(0) fails with EAGAIN when the app is still writing. */
+async function readStdin() {
+  const parts = [];
+  for await (const part of process.stdin) parts.push(part);
+  return Buffer.concat(parts).toString('utf8');
+}
+
+async function runGuard(o) {
   const say = (s) => process.stdout.write(s + '\n');
   const home = os.homedir();
   const [what, ...rest] = o.names;
@@ -349,7 +356,7 @@ function runGuard(o) {
     return 0;
   }
   try {
-    const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+    const input = JSON.parse(await readStdin());
     if (input?.hook_event_name === 'PostToolUse') {
       try {
         noteRan(home, input);

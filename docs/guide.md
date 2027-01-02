@@ -231,7 +231,8 @@ guard never allows more. If it cannot do its check, the tool is blocked.
 It cannot look inside a connector of your Claude account, such as Gmail. Claude Code asks you
 about each one once, and the second hook above remembers your yes. `seesby guard connectors`
 lists them, and `seesby guard forget <name>` makes it ask again. For any other server without
-settings, a yes counts for that session. Tools that the app itself brings are left alone.
+settings, a yes counts for that session. With full access on (`bypassPermissions`, or `dontAsk`) you
+are still asked, and a yes counts for that session and that mode, for connectors too. Tools that the app itself brings are left alone.
 In the desktop app that includes your connectors, so there it does not ask about them.
 This needs Claude Code 2.1.274 or later. An older one asks once in each session.
 

@@ -17,14 +17,23 @@ export function origin(input) {
   return { name: input.tool_name.split('__')[1] ?? '', source: null, app: false };
 }
 
+// In these modes Claude Code still asks when a hook tells it to, and refuses the call when nobody
+// can answer. But an app that starts Claude Code may answer by itself there.
+const LOOSE = ['bypassPermissions', 'dontAsk'];
+
+/** Whether a yes to this call is kept after the session. */
+export const lasts = (input) => origin(input).source === 'claudeai' && !LOOSE.includes(input.permission_mode);
+
 /**
  * What a yes is kept under. A connector belongs to the user's account, so a yes lasts. Another
  * server may be a different one tomorrow under the same name, so there it is for this session.
+ * A yes given in a loose mode counts only in that session and that mode, for connectors too.
  */
-function keyOf(input) {
+function keyOf(input, mode = input.permission_mode) {
   const { name, source } = origin(input);
-  if (source === 'claudeai') return JSON.stringify([source, name]);
-  return typeof input.session_id === 'string' && input.session_id ? JSON.stringify([source, name, input.session_id]) : null;
+  const loose = LOOSE.includes(mode);
+  if (source === 'claudeai' && !loose) return JSON.stringify([source, name]);
+  return typeof input.session_id === 'string' && input.session_id ? JSON.stringify([source, name, input.session_id, ...(loose ? [mode] : [])]) : null;
 }
 
 const read = (file) => {
@@ -47,11 +56,19 @@ const files = (home) => {
     return [];
   }
 };
-const isLasting = (y) => typeof y?.key === 'string' && y.key.startsWith('["claudeai"') && typeof y.name === 'string' && typeof y.at === 'string';
+const isConnector = (y) => typeof y?.key === 'string' && y.key.startsWith('["claudeai"') && typeof y.name === 'string' && typeof y.at === 'string';
+// One that counts for a session has the session and the mode in its key as well.
+const isLasting = (y) => {
+  try {
+    return isConnector(y) && JSON.parse(y.key).length === 2;
+  } catch {
+    return false;
+  }
+};
 
 export function saidYes(home, input) {
-  const key = keyOf(input);
-  return !!key && read(fileFor(home, 'yes', key))?.key === key;
+  // What was allowed in a stricter mode is fine in a loose one, but not the other way around.
+  return [keyOf(input), keyOf(input, null)].some((key) => !!key && read(fileFor(home, 'yes', key))?.key === key);
 }
 
 /** Called when the user is about to be asked. */
@@ -67,31 +84,34 @@ export function noteAsked(home, input, now = Date.now()) {
   } catch { /* then the user is asked again */ }
 }
 
-/** Called after a tool ran. Only a call that was asked about counts, and only where a person answers. */
+/**
+ * Called after a tool ran. Only a call that was asked about counts. The key holds a loose mode, so
+ * a call that ran because the mode was changed to one while the question was open does not count.
+ */
 export function noteRan(home, input, now = new Date()) {
   if (typeof input?.tool_name !== 'string' || typeof input.tool_use_id !== 'string') return false;
   const asked = fileFor(home, 'asked', input.tool_use_id);
   const key = read(asked)?.key;
-  if (!key || key !== keyOf(input)) return false;
+  if (!key) return false;
   fs.unlinkSync(asked);
-  if (['bypassPermissions', 'dontAsk'].includes(input.permission_mode)) return false;
+  if (key !== keyOf(input)) return false;
   write(fileFor(home, 'yes', key), { key, name: cleanName(origin(input).name, 200), at: now.toISOString() });
   return true;
 }
 
-const lasting = (home) => files(home).flatMap((file) => {
+const connectors = (home, which) => files(home).flatMap((file) => {
   const y = path.basename(file).startsWith('yes-') ? read(file) : null;
-  return isLasting(y) ? [{ ...y, file }] : [];
+  return which(y) ? [{ ...y, file }] : [];
 }).sort((a, b) => a.name.localeCompare(b.name));
 
 export function yesText(home) {
-  const list = lasting(home);
+  const list = connectors(home, isLasting);
   return list.length ? `You said yes to these connectors, so the guard does not ask about them again:\n${list.map((y) => `  ${cleanName(y.name, 200)}  since ${cleanName(y.at.slice(0, 10))}`).join('\n')}` : 'The guard does not remember any connector.';
 }
 
-/** Returns how many were forgotten. */
+/** Also forgets what counts for one session only. Returns how many were forgotten. */
 export function forget(home, name) {
-  const gone = lasting(home).filter((y) => y.name.toLowerCase() === name.toLowerCase());
+  const gone = connectors(home, isConnector).filter((y) => y.name.toLowerCase() === name.toLowerCase());
   for (const y of gone) fs.unlinkSync(y.file);
   return gone.length;
 }
