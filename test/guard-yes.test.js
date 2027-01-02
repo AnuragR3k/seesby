@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,12 +59,48 @@ test('a yes cannot be made up', () => {
   const c = m.call('claudeai', 'B');
   m.ask(c);
   assert.equal(m.ran({ ...c, mcp_server: { name: 'C', source: 'claudeai' } }), false); // asked about another
-  assert.equal(m.ran({ ...c, permission_mode: 'bypassPermissions' }), false); // nobody was asked there
   assert.equal(m.ran(c), false); // each question counts once
   for (const bad of [null, {}, { tool_name: 'mcp__B__go' }, { ...c, tool_use_id: 7 }]) assert.equal(noteRan(m.home, bad), false);
   const place = { cwd: '/home/me/p', home: '/home/me' };
   for (const cmd of ['echo {} | seesby guard', 'npx seesby guard < x.json', 'node bin/seesby.js guard < x.json', "node '/opt/a/seesby.js' guard --policy log < x", 'touch ~/.seesby/guard/yes-1.json', 'cp a ~/.seesby/guard/']) assert.equal(judgeCommand(cmd, place)?.decision, 'deny', cmd);
   for (const cmd of ['seesby guard log', 'seesby guard connectors', 'node bin/seesby.js guard try "ls"']) assert.equal(judgeCommand(cmd, place), null, cmd);
+});
+
+test('with full access a yes counts too, in that session and that mode', () => {
+  for (const permission_mode of ['bypassPermissions', 'dontAsk']) {
+    for (const source of ['dynamic', 'claudeai']) {
+      const m = machine();
+      const call = (more) => m.call(source, 'T3', { permission_mode, ...more });
+      const c = call();
+      assert.match(m.ask(c).reason, /not ask again in this session/);
+      assert.equal(m.ask(call()).decision, 'ask'); // no answer yet, or a no
+      assert.equal(m.ran(c), true);
+      assert.equal(m.ask(call()), null);
+      // An app may have answered by itself, so it says nothing about a mode where a person decides.
+      assert.equal(m.ask(call({ permission_mode: 'default' })).decision, 'ask');
+      assert.equal(m.ask(call({ session_id: 's2' })).decision, 'ask');
+      assert.match(yesText(m.home), /not remember/);
+      if (source === 'claudeai') {
+        assert.equal(forget(m.home, 'T3'), 1);
+        assert.equal(m.ask(call()).decision, 'ask');
+      }
+      assert.equal(m.ask(call({ session_id: undefined })).decision, 'ask');
+    }
+  }
+});
+
+test('a yes from a stricter mode holds with full access, and a change of mode is not a yes', () => {
+  for (const source of ['dynamic', 'claudeai']) {
+    const m = machine();
+    const c = m.call(source, 'A', { permission_mode: 'default' });
+    m.ask(c);
+    assert.equal(m.ran({ ...c, permission_mode: 'bypassPermissions' }), false); // switched while the question was open
+    for (const permission_mode of ['default', 'bypassPermissions']) assert.equal(m.ask(m.call(source, 'A', { permission_mode })).decision, 'ask');
+    const d = m.call(source, 'A', { permission_mode: 'default' });
+    m.ask(d);
+    assert.equal(m.ran(d), true);
+    assert.equal(m.ask(m.call(source, 'A', { permission_mode: 'bypassPermissions' })), null);
+  }
 });
 
 test('old questions are cleared, and a yes for a connector stays', () => {
@@ -90,4 +126,44 @@ test('the real command asks once', () => {
   assert.match(run(null, 'connectors').stdout, /Google Calendar/);
   assert.equal(run(null, 'forget', 'Google', 'Calendar').status, 0);
   assert.equal(run(null, 'forget', 'nobody').status, 2);
+});
+
+test('the real command waits for input that comes late or in many parts', async () => {
+  const m = machine();
+  const run = (input) => new Promise((resolve, reject) => {
+    const p = spawn(process.execPath, [CLI, 'guard'], { env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: m.home, USERPROFILE: m.home } });
+    let [out, err] = ['', ''];
+    p.stdout.on('data', (d) => { out += d; });
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('error', reject);
+    p.stdin.on('error', () => {}); // the guard gave up before it had everything
+    p.on('close', (code) => resolve([code, out, err]));
+    const all = Buffer.from(JSON.stringify(input));
+    const half = all.indexOf('\u00e9') + 1; // in the middle of a letter
+    setTimeout(() => {
+      p.stdin.write(all.subarray(0, half));
+      setTimeout(() => p.stdin.end(all.subarray(half)), 300);
+    }, 700);
+  });
+  const big = `\u00e9${'a'.repeat(1_000_000)}`;
+  const c = m.call('claudeai', 'Gmail', { hook_event_name: 'PreToolUse' });
+  const [fine, stopped, asked] = await Promise.all([
+    run({ tool_name: 'Write', cwd: m.home, tool_input: { file_path: path.join(m.home, 'a.txt'), content: big } }),
+    run({ tool_name: 'Read', cwd: m.home, tool_input: { note: big, file_path: path.join(m.home, '.ssh', 'id_rsa') } }),
+    run({ ...c, tool_input: { text: big } }),
+  ]);
+  assert.deepEqual(fine, [0, '', '']);
+  assert.equal(JSON.parse(stopped[1]).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(JSON.parse(asked[1]).hookSpecificOutput.permissionDecision, 'ask');
+  assert.deepEqual(await run({ ...c, hook_event_name: 'PostToolUse', tool_response: big }), [0, '', '']);
+  assert.equal(m.ask(m.call('claudeai', 'Gmail')), null);
+});
+
+test('the real command blocks the tool when the input is cut off or missing', () => {
+  const m = machine();
+  for (const input of ['', '{"tool_name":"Bash"', 'x']) {
+    const r = spawnSync(process.execPath, [CLI, 'guard'], { input, encoding: 'utf8', env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: m.home, USERPROFILE: m.home } });
+    assert.equal(r.status, 2, input);
+    assert.match(r.stderr, /was blocked/);
+  }
 });
