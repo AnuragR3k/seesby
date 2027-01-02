@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 0.12.2
 
 - `seesby guard` asked about every call to a server it cannot check when Claude Code ran with full
   access (`bypassPermissions`) or `dontAsk`. Now it asks once. Your yes counts for that session
