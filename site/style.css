@@ -817,6 +817,116 @@ body {
 .cv .rl p {
   color: #565755;
 }
+.join fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--g);
+}
+.join legend,.join .lb {
+  display: block;
+  padding: 0;
+  margin-bottom: 14px;
+  font-weight: 650;
+}
+.join fieldset label {
+  position: relative;
+  cursor: pointer;
+}
+.join fieldset input {
+  position: absolute;
+  right: 20px;
+  top: 22px;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.join fieldset label>span {
+  display: block;
+  height: 100%;
+  padding: 20px 20px 24px;
+  border: 1px solid #a9aaa8;
+}
+.join fieldset input:checked+span {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.join fieldset input:focus-visible+span,.join .cmd input:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 3px;
+}
+.join fieldset b {
+  display: block;
+  font-size: clamp(34px,3.35vw,64px);
+  line-height: 1;
+  letter-spacing: -.045em;
+}
+.join em {
+  display: block;
+  font-style: normal;
+  color: #565755;
+  margin: 8px 0 clamp(28px,4vw,72px);
+}
+.join label>span>span {
+  display: block;
+  border-top: 1px solid #cfd0ce;
+  padding: 10px 0;
+}
+.join .lb {
+  margin-top: 32px;
+}
+.join .cmd {
+  margin: 0;
+  max-width: 560px;
+}
+.join .cmd input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: 500 16px/1.4 'Geist Mono',ui-monospace,Menlo,monospace;
+  letter-spacing: -.02em;
+  padding: 11px 14px;
+}
+.join .cmd input::placeholder {
+  color: #a9aaa8;
+}
+.join .cp {
+  white-space: nowrap;
+}
+.join .cp:hover {
+  background: #cbcccb;
+}
+.join .cp:disabled {
+  opacity: .6;
+  cursor: default;
+}
+.join p {
+  color: #565755;
+  font-size: 16px;
+  margin-top: 12px;
+  max-width: 34em;
+}
+.join [role=status] {
+  color: var(--ink);
+  font-weight: 650;
+}
+.join [role=status]:empty {
+  margin: 0;
+}
+.hp {
+  position: absolute;
+  left: -9999px;
+}
+html:not(.js) .join {
+  display: none;
+}
 .end {
   background-color: #131313;
   color: #fff;
@@ -1035,5 +1145,11 @@ html:not(.js) .pic, html:not(.js) .inc canvas, html:not(.js) .mv {
   }
   .pg .hl h1 {
     font-size: 36px;
+  }
+}
+@media (max-width:620px) {
+  .join fieldset {
+    grid-template-columns: minmax(0,1fr);
+    gap: 14px;
   }
 }
