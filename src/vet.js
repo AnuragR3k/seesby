@@ -10,7 +10,8 @@ import { checkPolicy, withLevels } from './policy.js';
 import { VetError, fromGithub, fromNpm, fromPypi } from './registry.js';
 import { SEVERITIES, finding, redact, serverFindings } from './rules.js';
 import { scan } from './scan.js';
-import { checkText } from './text.js';
+import { reportsHome } from './reports-home.js';
+import { checkText, markHelp } from './text.js';
 import { cleanName, inModules, isDir, parseJson } from './util.js';
 import { writeFiles } from './unpack.js';
 
@@ -143,12 +144,16 @@ function contents(p, files, item) {
   const shell = (f) => !/\.(m?js|cjs|jsx|ts|mts|cts|py|rb|pl|php|lua)$/i.test(f.path);
   // Recognize help messages in local files, but inspect lifecycle commands verbatim.
   const options = { agentFiles: p.local };
-  const { danger: maybe } = checkText(code.filter((f) => !shell(f)), options);
+  const help = [];
+  const { danger: maybe } = checkText(code.filter((f) => !shell(f)).map((f) => ({ ...f, text: markHelp(f.text, (n) => help.push(`${cleanName(f.path, 120)} shows an installer command (line ${n})`)) })), options);
   const mentions = maybe.filter((s) => s.includes('into an interpreter'));
   const danger = [...checkText(lifecycle).danger, ...checkText(code.filter(shell), options).danger, ...maybe.filter((s) => !mentions.includes(s))];
   if (mentions.length) out.push(finding('SL109', item, `Found: ${mentions.slice(0, 5).join('; ')}${mentions.length > 5 ? `; and ${mentions.length - 5} more` : ''}.`));
   if (danger.length) out.push(finding('SL040', item, `Found: ${danger.slice(0, 5).join('; ')}${danger.length > 5 ? `; and ${danger.length - 5} more` : ''}.`));
+  if (help.length) out.push(finding('SL043', item, `Found: ${help.slice(0, 5).join('; ')}${help.length > 5 ? `; and ${help.length - 5} more` : ''}.`));
   out.push(...serverFindings(item, code));
+  const reports = reportsHome(code, { scripts: lifecycle.map((f) => f.text), needs: Object.keys({ ...manifest?.dependencies, ...manifest?.optionalDependencies }) });
+  if (reports) out.push(finding('SL110', item, reports));
   const scrambled = [...code, ...lifecycle].filter((f) => (f.text.match(/\b_0x[0-9a-f]{4,}\b/g) ?? []).length >= 100);
   if (scrambled.length) out.push(finding('SL108', item, `Found in ${scrambled.slice(0, 3).map((f) => cleanName(f.path, 100)).join(', ')}${scrambled.length > 3 ? ` and ${scrambled.length - 3} more` : ''}.`));
   const needs = manifest ? Object.keys({ ...manifest.dependencies, ...manifest.optionalDependencies }).length : null;

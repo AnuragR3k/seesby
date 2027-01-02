@@ -429,6 +429,28 @@ function labels(text, patterns) {
   return patterns.filter(([re]) => lines.some((l) => matches(re, l))).map(([, label]) => label);
 }
 
+// An installer that a program only shows. Each shape is no valid command in a shell:
+// "(curl … | sh)." and "`curl … | sh`)," with more words after it, or a comment.
+const SHOWN = /(\(|`)((?:curl|wget|iwr|irm)\b[^`()|;&\n]{0,300}\|\s*(?:sudo\s+)?(?:(?:ba|z|da)?sh|iex))(?=(\)|`\)?)([.,;]) ["']?[A-Za-z])/g;
+
+/** Takes installers that are only shown out of a program's text. onShown gets the line of each. */
+export function markHelp(text, onShown) {
+  if (!/\b(curl|wget|iwr|irm) /.test(text)) return text;
+  const line = (at) => text.slice(0, at).split('\n').length;
+  return text.replace(SHOWN, (all, open, command, close, end, at) => {
+    const from = text.lastIndexOf('\n', at - 1) + 1;
+    const before = text.slice(Math.max(from, at - 5000), at);
+    const comment = /^[ \t]*(\/\/|\*)/.test(text.slice(from, from + 100));
+    if (!comment) {
+      if (open === '(' && (close !== ')' || end === ';' || !/[A-Za-z] $/.test(before))) return all;
+      // Backticks also hold strings that run, so these must stand inside a quoted text.
+      if (open === '`' && ((before.match(/(?<!\\)"/g) ?? []).length % 2 === 0 || (close !== '`)' && !/^(iwr|irm)/.test(command)) || (close === '`)' && end === ';'))) return all;
+    }
+    onShown?.(line(at));
+    return `${open}installer`;
+  });
+}
+
 // Mask just the literal installer in a help message. Leave other commands,
 // including a second download on the same line, visible to all the checks.
 const PIPE_WORD = /\bcurl /;

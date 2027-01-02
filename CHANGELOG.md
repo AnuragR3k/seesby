@@ -2,6 +2,11 @@
 
 ## Not released yet
 
+- `seesby vet` says when a package's own code can report usage or errors to its makers or to a service
+  such as PostHog, Sentry or Google Analytics (SL110, low). It names where to, the file, and the
+  settings that may turn it off. It says so too when that code runs during the install.
+- `seesby vet` no longer warns about an install command that a program only shows in a message, such as
+  "Install it (curl ... | sh), then". It is a note now (SL043). Commands that could run still warn (SL109).
 - `seesby guard` asked about every call to a server it cannot check when Claude Code ran with full
   access (`bypassPermissions`) or `dontAsk`. Now it asks once. Your yes counts for that session
   and that mode only.

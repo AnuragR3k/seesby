@@ -68,6 +68,7 @@ export const RULES = {
   SL107: { severity: 'medium', owasp: 'ASI05', title: 'Runs code as soon as it is installed' },
   SL108: { severity: 'medium', owasp: 'ASI05', title: 'Code is scrambled so that people cannot read it' },
   SL109: { severity: 'medium', owasp: 'ASI05', title: 'Its code holds a command that downloads and runs a script' },
+  SL110: { severity: 'low', owasp: 'ASI04', title: 'Its code can report usage or errors to somebody' },
 };
 
 const FIXES = {
@@ -128,6 +129,7 @@ const FIXES = {
   SL107: 'Read that script first. With npm you can add --ignore-scripts to skip it, if the package still works without it.',
   SL108: 'Honest packages rarely hide their code. Do not install it unless you trust who made it.',
   SL109: 'Read that line. It may be a help text, or it may really run.',
+  SL110: 'Its own page should say what it sends and how to turn it off. If it does not, ask its makers before you use it with private work.',
   SL050: 'Fix the syntax error, then scan again. Tools declared in this file are missing from the report.',
 };
 
