@@ -264,7 +264,23 @@ function values(text, vars) {
   const [, plain, name = plain, how, other] = text.match(/^\$(?:(\w+)|\{(\w+)(?::?([-?])([^}]*))?\})$/);
   return Object.hasOwn(vars, name) ? vars[name] : how === '-' && name !== 'HOME' ? [other] : null;
 }
-const fillAll = (cmd, vars) => (![cmd.words, cmd.to, cmd.from].some((l) => l.some((w) => /[${]/.test(w))) ? cmd : { ...cmd, words: cmd.words.flatMap((w) => filled(w, vars)), to: cmd.to.flatMap((w) => filled(w, vars)), from: cmd.from.flatMap((w) => filled(w, vars)) });
+const MAX_CUT = 200_000; // letters of one command that come out of variables
+/** C="rm -rf /"; $C runs three words. Not for "$C", which stays one. */
+function cut(word, vars, place) {
+  if ((place.cut.letters += word.length + 1) > MAX_CUT) {
+    place.cut.skipped = true; // the user is asked
+    return [];
+  }
+  // Another IFS cuts at its own letters too: IFS=,
+  const marks = (vars.IFS ?? []).join('').replace(/[\\\]^-]/g, '\\$&');
+  return word.split(new RegExp(`[\\s${marks}]+`)).filter(Boolean);
+}
+function fillAll(cmd, vars, place) {
+  if (![cmd.words, cmd.to, cmd.from].some((l) => l.some((w) => /[${]/.test(w)))) return cmd;
+  const fill = (w) => filled(w, vars);
+  const words = (w) => (!cmd.open?.has(w) ? fill(w) : place.cut.skipped ? [] : fill(w).flatMap((f) => (f === w ? [f] : cut(f, vars, place))));
+  return { ...cmd, words: cmd.words.flatMap(words), to: cmd.to.flatMap(fill), from: cmd.from.flatMap(fill) };
+}
 
 // ---------- commands ----------
 
@@ -709,7 +725,7 @@ function judgeFiles({ name, args }, cmd, place) {
 /** Judge a shell command. place: { cwd, home, protect: tests of file names, message }. */
 export function judgeCommand(text, place, depth = 0) {
   const out = [];
-  place = { seen: new Map(), top: place.cwd, disk: { spent: 0, skipped: false, missing: new Set() }, ...place };
+  place = { seen: new Map(), top: place.cwd, disk: { spent: 0, skipped: false, missing: new Set() }, cut: { letters: 0, skipped: false }, ...place };
   if (text.length > MAX_COMMAND) return ask('this command is too long to check.');
   // "${HOME:?not set}" is the home folder, and may have spaces in it.
   const run = commands(text.replace(/\$\{HOME:?\?[^}]*\}/g, () => '${HOME}'));
@@ -735,6 +751,7 @@ export function judgeCommand(text, place, depth = 0) {
     } else if (saved.size && programs(c).some((p) => STDIN_CODE.test(p.name) && p.args.some((a) => saved.has(a) || saved.has(a.replace(/^\.\//, ''))))) out.push(unread);
     else if (saved.size && c.words.some((w) => /^\.?\//.test(w) && (saved.has(w) || saved.has(w.replace(/^\.\//, ''))) && programs(c).some((p) => p.name === w.split('/').pop()))) out.push(unread);
   });
+  if (run.some((c) => c.odd)) out.push(ask('this cuts its words with a part of $IFS, so it cannot be read for certain.'));
   out.push(said(dangerTogether(run, programs)));
   if (BOMB.test(text) && run.some((c) => c.words[0] === text.match(BOMB)[1])) out.push(deny('this freezes the computer.'));
   let here = place;
@@ -743,7 +760,7 @@ export function judgeCommand(text, place, depth = 0) {
   const known = Object.create(null); // the same, each with all values it may have, for the words after it
   const hidden = new Set(); // variables with text that was hidden
   for (const raw of run) {
-    const cmd = fillAll(raw, known);
+    const cmd = fillAll(raw, known, here);
     const found = programs(cmd);
     if (!cmd.pipe) key = null;
     if (decodes(found[0])) key = 'decoded';
@@ -781,6 +798,7 @@ export function judgeCommand(text, place, depth = 0) {
       if (to && path.isAbsolute(here.cwd)) place.went?.add(here.cwd);
     }
   }
+  if (depth === 0 && place.cut.skipped) out.push(ask('this command is too long to check.'));
   if (depth === 0 && place.disk.skipped) out.push(ask('this names more files than could be checked in time, and one may be a link to a key.'));
   // Git is only started when nothing else stops this.
   if (steps.some((s) => s.verb === 'commit') && worst(out)?.decision !== 'deny') out.unshift(judgeCommit(steps));

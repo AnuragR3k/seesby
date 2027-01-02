@@ -467,7 +467,7 @@ test('a link to a key is seen', { skip: process.platform === 'win32' }, () => {
 });
 
 test('odd and very long commands get an answer quickly', () => {
-  for (const s of ['a'.repeat(3e5), '$('.repeat(4e4), '"'.repeat(99_999), 'cat <<A\n'.repeat(3000), '/.env.a'.repeat(1e4), 'x '.repeat(4e4), 'curl '.repeat(1e4), '`'.repeat(99_999), '(('.repeat(4e4), 'sudo '.repeat(1e4), 'a=b;'.repeat(2e4), 'curl x|'.repeat(1e4), 'source '.repeat(14_000), `cat ${'a/b '.repeat(2e4)}`, `echo ${'$(ls) '.repeat(16_000)}`, 'ls|'.repeat(3e4), `find ${'( ! '.repeat(2e4)}`, `cat ${'~/.s*/x '.repeat(1e4)}`, `cat ~/${'.s*/'.repeat(2e4)}x`, `cat ${"$(echo 'a b') ".repeat(6000)}`]) {
+  for (const s of ['a'.repeat(3e5), '$('.repeat(4e4), '"'.repeat(99_999), 'cat <<A\n'.repeat(3000), '/.env.a'.repeat(1e4), 'x '.repeat(4e4), 'curl '.repeat(1e4), '`'.repeat(99_999), '(('.repeat(4e4), 'sudo '.repeat(1e4), 'a=b;'.repeat(2e4), 'curl x|'.repeat(1e4), 'source '.repeat(14_000), `cat ${'a/b '.repeat(2e4)}`, `echo ${'$(ls) '.repeat(16_000)}`, 'ls|'.repeat(3e4), `find ${'( ! '.repeat(2e4)}`, `cat ${'~/.s*/x '.repeat(1e4)}`, `cat ~/${'.s*/'.repeat(2e4)}x`, `cat ${"$(echo 'a b') ".repeat(6000)}`, 'a$IFS'.repeat(18_000), '${IFS:'.repeat(16_000), "$'".repeat(45_000), "$'\\x41".repeat(16_000), `C="${'a '.repeat(3e4)}"; rm ${'$C '.repeat(1e4)}`]) {
     const start = Date.now();
     judgeCommand(s, place);
     // Each took under half a second on a normal computer. The hook gets one command at a time, and has 30 seconds.
