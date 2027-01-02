@@ -77,6 +77,7 @@ Nothing is installed or started. It tells you:
 - if it is known to be malicious or has a known security hole (osv.dev)
 - if the name is almost the same as a well-known package
 - if it runs code as soon as it is installed, holds risky commands, or hides its code
+- if its code can report usage or errors to its makers or a tracking service, and how to turn that off
 - if it is very new, hardly used, dropped by its makers, or published by somebody new
 - which skills, plugins, servers and hooks it gives your agents
 
@@ -99,6 +100,11 @@ Your policy can override either level.
 
 For registry packages, when nothing serious is found it shows the command that runs exactly the version it checked. It exits 2 on a
 high or critical problem, and when osv.dev could not be asked, so a script can stop there. `--json` works too.
+
+The note about reports (SL110) comes from addresses and keys in the package's own code. It shows
+what the code can do, not that it happens, and is not a sign of something bad: many tools do it. It
+misses reports to an ordinary address of the makers, and those sent by other packages it needs.
+Read the tool's own page for what is sent and which value turns it off.
 
 It sends the name to npm, PyPI or GitHub, and package names to osv.dev, and nothing else.
 It does not check the other packages that a package needs, and it cannot look inside a

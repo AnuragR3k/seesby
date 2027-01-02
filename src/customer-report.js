@@ -66,6 +66,7 @@ const WHY = {
   SL107: 'It gets to run before anybody has used or read it.',
   SL108: 'Hiding what code does is common in malicious packages and rare in honest ones.',
   SL109: 'What is downloaded can change at any time, so the check of today says nothing about tomorrow.',
+  SL110: 'Many tools do this. You should know where the reports go, and be able to turn them off.',
   SL050: 'Tools named in this file could not be checked, so this report may miss them.',
   SL060: 'Agents trust what a tool says about itself. A changed description can carry new orders.',
   SL061: 'The agent got a new ability that nobody has confirmed.',
